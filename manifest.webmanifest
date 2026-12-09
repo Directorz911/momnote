@@ -1,0 +1,14 @@
+{
+  "name": "MOMNOTE สมุดบันทึกคุณแม่",
+  "short_name": "MOMNOTE",
+  "description": "สมุดบันทึกคุณแม่ตั้งครรภ์ นัดหมอ อาหาร ค่าน้ำตาล และพัฒนาการลูกน้อย",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fff6ef",
+  "theme_color": "#f7a6a0",
+  "lang": "th",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

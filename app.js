@@ -1,0 +1,367 @@
+"use strict";
+/* MOMNOTE — ข้อมูลทั้งหมดเก็บใน localStorage ของเครื่องผู้ใช้เท่านั้น */
+const KEY = "momnote.v1";
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad = n => String(n).padStart(2, "0");
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseYmd = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const thDate = (d, o = { day: "numeric", month: "long", year: "numeric" }) => d.toLocaleDateString("th-TH", o);
+const thTime = d => d.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const MONTHS_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+
+const DEFAULT = { profile: { name: "", hn: "", hospital: "", doctor: "", baby: "", lmp: "", gdm: true, tPre: 95, tPost: 120 }, appts: [], meals: {}, uterus: [], lastWeek: null };
+let S = load();
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (d) return { ...DEFAULT, ...d, profile: { ...DEFAULT.profile, ...(d.profile || {}) } };
+  } catch (e) { /* ใช้ค่าเริ่มต้น */ }
+  return JSON.parse(JSON.stringify(DEFAULT));
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("บันทึกลงเครื่องไม่สำเร็จ"); } }
+let toastTimer;
+function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 2400); }
+
+/* ---------- อายุครรภ์ ---------- */
+function ga(now = new Date()) {
+  if (!S.profile.lmp) return null;
+  const lmp = parseYmd(S.profile.lmp);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((today - lmp) / 864e5);
+  if (days < 0) return null;
+  const week = Math.floor(days / 7), day = days % 7;
+  const edd = addDays(lmp, 280);
+  return { days, week, day, edd, left: Math.round((edd - today) / 864e5), tri: week < 14 ? 1 : week < 28 ? 2 : 3, info: Math.min(40, Math.max(1, week)) };
+}
+const apptTime = a => new Date(`${a.date}T${a.time}`);
+
+/* ---------- นำทาง ---------- */
+function show(p) {
+  $$(".page").forEach(x => x.hidden = x.id !== "p-" + p);
+  $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
+  render(); window.scrollTo(0, 0);
+}
+function moreTab(t) {
+  ["baby", "ex", "me", "set"].forEach(k => $("#t-" + k).hidden = k !== t);
+  $$("#moreTabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+}
+$("#nav").addEventListener("click", e => { const b = e.target.closest("button"); if (b) show(b.dataset.p); });
+$("#moreTabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) moreTab(b.dataset.t); });
+function go(p, t) { show(p); if (t) moreTab(t); }
+
+/* ---------- หน้าหลัก ---------- */
+function sugarFlag(v, kind) {
+  if (v === "" || v == null) return null;
+  const n = +v, lim = kind === "pre" ? S.profile.tPre : S.profile.tPost;
+  return n < 70 ? "lo" : n > lim ? "hi" : "ok";
+}
+function renderHome() {
+  const g = ga(), p = S.profile, now = new Date(), today = ymd(now);
+  let h = "";
+  if (!g) {
+    h += `<div class="card hero"><div class="hi">ยินดีต้อนรับสู่ MOMNOTE 🌷</div><div class="big">เริ่มต้นกันเลย</div>
+      <p>กรอกข้อมูลคุณแม่และวันแรกของประจำเดือนครั้งสุดท้าย (หรือกำหนดคลอด) เพื่อให้แอปนับอายุครรภ์อัตโนมัติ</p>
+      <button class="primary" data-go="more:me">กรอกข้อมูลคุณแม่</button></div>`;
+  } else {
+    const w = WEEKS[g.info], pct = Math.min(100, Math.round(g.days / 280 * 100));
+    h += `<div class="card hero"><div class="fruit" aria-hidden="true">${w.e}</div>
+      <div class="hi">สวัสดีค่ะ ${esc(p.name ? "คุณแม่" + p.name.split(" ")[0] : "คุณแม่")} 🌷</div>
+      <div class="big">${g.week} สัปดาห์ ${g.day} วัน</div>
+      <div>${p.baby ? "น้อง" + esc(p.baby) : "ลูกน้อย"}ตัวประมาณ <b>${esc(w.like)}</b>${w.len ? ` • ยาว ~${w.len} ซม.` : ""}${w.wt ? ` • หนัก ~${fmtWt(w.wt)}` : ""}</div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+      <small>${g.left >= 0 ? `อีก ${g.left} วันถึงกำหนดคลอด (${thDate(g.edd)})` : `เลยกำหนดคลอดมา ${-g.left} วัน ควรปรึกษาคุณหมอ`}</small>
+      <div class="tri">${[1, 2, 3].map(i => `<span class="${g.tri === i ? "on" : ""}">ไตรมาส ${i}</span>`).join("")}</div></div>`;
+  }
+
+  // ข้อมูลสำคัญ
+  const al = [];
+  const up = S.appts.filter(a => apptTime(a) >= now).sort((a, b) => apptTime(a) - apptTime(b));
+  if (up.length) {
+    const a = up[0], t = apptTime(a), dd = Math.round((parseYmd(a.date) - parseYmd(today)) / 864e5);
+    al.push(["📅", `<b>นัดถัดไป: ${esc(a.title)}</b><br>${thDate(t)} เวลา ${a.time} น. (${dd === 0 ? "วันนี้" : dd === 1 ? "พรุ่งนี้" : "อีก " + dd + " วัน"})${a.note ? "<br><small>" + esc(a.note) + "</small>" : ""}`]);
+  } else al.push(["📅", `ยังไม่มีนัดหมอที่กำลังจะถึง <button class="ghost small" data-go="appt">เพิ่มนัด</button>`]);
+  if (g) al.push(["👶", `<b>สัปดาห์ที่ ${g.info}:</b> ${esc(WEEKS[g.info].t)} <button class="ghost small" data-go="more:baby">ดูเพิ่ม</button>`]);
+  if (p.gdm) {
+    const m = S.meals[today] || {}, miss = [["b", "เช้า"], ["l", "กลางวัน"], ["d", "เย็น"]].filter(([k]) => !(m[k] && m[k].food)).map(x => x[1]);
+    const bad = [];
+    [["b", "เช้า"], ["l", "กลางวัน"], ["d", "เย็น"]].forEach(([k, n]) => {
+      const x = m[k] || {};
+      const f1 = sugarFlag(x.pre, "pre"), f2 = sugarFlag(x.post, "post");
+      if (f1 === "hi") bad.push(`ก่อน${n} ${x.pre} สูงกว่าเป้า`); if (f1 === "lo") bad.push(`ก่อน${n} ${x.pre} ต่ำ`);
+      if (f2 === "hi") bad.push(`หลัง${n} ${x.post} สูงกว่าเป้า`); if (f2 === "lo") bad.push(`หลัง${n} ${x.post} ต่ำ`);
+    });
+    if (bad.length) al.push(["🩸", `<span class="bad">ค่าน้ำตาลวันนี้: ${esc(bad.join(" • "))}</span><br><small>หากผิดปกติต่อเนื่องหรือมีอาการ ควรแจ้งคุณหมอ</small>`]);
+    al.push(["🍚", miss.length ? `วันนี้ยังไม่ได้บันทึกมื้อ${miss.join(" / ")} <button class="ghost small" data-go="food">บันทึก</button>` : "บันทึกอาหารครบ 3 มื้อแล้ว เก่งมากค่ะ 💕"]);
+  }
+  const hr = S.uterus.filter(u => u.type === "tight" && now - u.ts < 36e5).length;
+  if (hr) al.push(["🤰", `<span class="${hr >= 6 ? "bad" : ""}">มดลูกหน่วง ${hr} ครั้งใน 1 ชั่วโมงที่ผ่านมา</span>${hr >= 6 ? "<br><small>หน่วงถี่ ควรติดต่อโรงพยาบาล</small>" : ""}`]);
+  else if (g && g.week >= 28) al.push(["🤰", `เข้าไตรมาส 3 แล้ว หากรู้สึกมดลูกหน่วง บันทึกเวลาไว้ได้ <button class="ghost small" data-go="uterus">บันทึก</button>`]);
+  h += `<div class="card"><h3>🔔 ข้อมูลสำคัญวันนี้</h3><ul class="alerts">${al.map(a => `<li><span class="ic">${a[0]}</span><div>${a[1]}</div></li>`).join("")}</ul></div>`;
+
+  if (g) {
+    const last = lastSugar();
+    h += `<div class="grid">
+      <div class="card tile peach"><small>อายุครรภ์</small><b>${g.week} สัปดาห์</b><small>+ ${g.day} วัน</small></div>
+      <div class="card tile mint"><small>ไตรมาส</small><b>ที่ ${g.tri}</b><small>${["สัปดาห์ 1-13", "สัปดาห์ 14-27", "สัปดาห์ 28-40"][g.tri - 1]}</small></div>
+      <div class="card tile sky"><small>กำหนดคลอด</small><b>${g.edd.getDate()} ${MONTHS_SHORT[g.edd.getMonth()]}</b><small>${g.edd.getFullYear() + 543}</small></div>
+      <div class="card tile butter"><small>น้ำตาลล่าสุด</small><b>${last ? last.v : "–"}</b><small>${last ? esc(last.label) : "ยังไม่มีข้อมูล"}</small></div></div>`;
+  }
+  if (p.name || p.hn || p.hospital || p.doctor) {
+    h += `<div class="card"><h3>🪪 บัตรคุณแม่</h3><dl class="idcard">
+      <dt>ชื่อ - สกุล</dt><dd>${esc(p.name) || "–"}</dd><dt>HN</dt><dd>${esc(p.hn) || "–"}</dd>
+      <dt>โรงพยาบาล</dt><dd>${esc(p.hospital) || "–"}</dd><dt>คุณหมอ</dt><dd>${esc(p.doctor) || "–"}</dd>
+      <dt>ชื่อลูก</dt><dd>${esc(p.baby) || "–"}</dd></dl></div>`;
+  }
+  $("#p-home").innerHTML = h;
+}
+function fmtWt(g) { return g >= 1000 ? (g / 1000).toFixed(1) + " กก." : g + " ก."; }
+function lastSugar() {
+  const ds = Object.keys(S.meals).sort().reverse();
+  const order = [["d", "post", "หลังเย็น"], ["d", "pre", "ก่อนเย็น"], ["l", "post", "หลังกลางวัน"], ["l", "pre", "ก่อนกลางวัน"], ["b", "post", "หลังเช้า"], ["b", "pre", "ก่อนเช้า"]];
+  for (const d of ds) for (const [k, f, n] of order) { const v = S.meals[d][k] && S.meals[d][k][f]; if (v !== "" && v != null) return { v, label: `${n} ${parseYmd(d).getDate()} ${MONTHS_SHORT[parseYmd(d).getMonth()]}` }; }
+  return null;
+}
+$("#p-home").addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) { const [p, t] = b.dataset.go.split(":"); go(p, t); } });
+
+/* ---------- นัดหมอ ---------- */
+let calM = new Date(); calM.setDate(1); let calSel = ymd(new Date());
+function renderAppt() {
+  $("#calTitle").textContent = calM.toLocaleDateString("th-TH", { month: "long", year: "numeric" });
+  const first = new Date(calM.getFullYear(), calM.getMonth(), 1), n = new Date(calM.getFullYear(), calM.getMonth() + 1, 0).getDate();
+  const has = new Set(S.appts.map(a => a.date)), today = ymd(new Date());
+  let h = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"].map(d => `<div class="dow">${d}</div>`).join("") + "<div></div>".repeat(first.getDay());
+  for (let i = 1; i <= n; i++) {
+    const d = ymd(new Date(calM.getFullYear(), calM.getMonth(), i));
+    h += `<button type="button" data-d="${d}" class="${d === today ? "today " : ""}${has.has(d) ? "has " : ""}${d === calSel ? "sel" : ""}" aria-label="${i}${has.has(d) ? " มีนัด" : ""}">${i}</button>`;
+  }
+  $("#cal").innerHTML = h;
+  const f = $("#apptForm"); if (!f.date.value) f.date.value = calSel;
+  const now = new Date(), list = [...S.appts].sort((a, b) => apptTime(a) - apptTime(b));
+  const upc = list.filter(a => apptTime(a) >= now), past = list.filter(a => apptTime(a) < now).reverse();
+  $("#apptList").innerHTML = [...upc, ...past].map(a => {
+    const t = apptTime(a);
+    return `<div class="card item ${t < now ? "past" : ""}"><div class="when"><b>${t.getDate()}</b>${MONTHS_SHORT[t.getMonth()]}</div>
+      <div class="body"><b>${esc(a.title)}</b><br>${a.time} น.${a.note ? " • " + esc(a.note) : ""}
+      <div class="acts"><button class="ghost small" data-ics="${a.id}">เพิ่มลงปฏิทินมือถือ</button><button class="ghost small" data-del="${a.id}">ลบ</button></div></div></div>`;
+  }).join("") || `<p class="hint">ยังไม่มีนัดหมาย</p>`;
+}
+$("#calPrev").onclick = () => { calM.setMonth(calM.getMonth() - 1); renderAppt(); };
+$("#calNext").onclick = () => { calM.setMonth(calM.getMonth() + 1); renderAppt(); };
+$("#cal").addEventListener("click", e => { const b = e.target.closest("button[data-d]"); if (!b) return; calSel = b.dataset.d; $("#apptForm").date.value = calSel; renderAppt(); });
+$("#apptForm").addEventListener("submit", e => {
+  e.preventDefault(); const f = e.target;
+  S.appts.push({ id: uid(), title: f.elements.title.value.trim(), date: f.date.value, time: f.time.value, note: f.note.value.trim(), remind: $$("input[name=r]:checked", f).map(x => +x.value), fired: {} });
+  save(); f.elements.title.value = ""; f.note.value = ""; renderAppt(); toast("บันทึกนัดหมายแล้ว 📅"); askNotif(true);
+});
+$("#apptList").addEventListener("click", e => {
+  const d = e.target.closest("[data-del]"), i = e.target.closest("[data-ics]");
+  if (d && confirm("ลบนัดหมายนี้?")) { S.appts = S.appts.filter(a => a.id !== d.dataset.del); save(); renderAppt(); }
+  if (i) downloadIcs(S.appts.find(a => a.id === i.dataset.ics));
+});
+function downloadIcs(a) {
+  const t = apptTime(a), f = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+  const x = s => String(s).replace(/([,;\\])/g, "\\$1").replace(/\n/g, "\\n");
+  const al = (a.remind.length ? a.remind : [0]).map(m => `BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:${x(a.title)}\r\nTRIGGER:-PT${m}M\r\nEND:VALARM`).join("\r\n");
+  const ics = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//MOMNOTE//TH\r\nBEGIN:VEVENT\r\nUID:${a.id}@momnote\r\nDTSTAMP:${f(new Date())}\r\nDTSTART:${f(t)}\r\nDTEND:${f(new Date(+t + 36e5))}\r\nSUMMARY:${x("นัดหมอ: " + a.title)}\r\nDESCRIPTION:${x(a.note || "")}\r\nLOCATION:${x(S.profile.hospital || "")}\r\n${al}\r\nEND:VEVENT\r\nEND:VCALENDAR`;
+  dl(new Blob([ics], { type: "text/calendar" }), "momnote-appointment.ics");
+}
+function dl(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+
+/* ---------- อาหาร / น้ำตาล ---------- */
+const MEALS = [["b", "🌤️ อาหารเช้า"], ["l", "☀️ อาหารกลางวัน"], ["d", "🌙 อาหารเย็น"]];
+let foodDay = ymd(new Date());
+function renderFood() {
+  $("#foodDate").value = foodDay;
+  const m = S.meals[foodDay] || {};
+  if (!S.profile.gdm) {
+    $("#foodForm").innerHTML = `<div class="card"><p>โหมดบันทึกสำหรับภาวะเบาหวานขณะตั้งครรภ์ปิดอยู่</p><button type="button" class="primary" id="gdmOn">เปิดใช้งาน</button></div>`;
+    $("#gdmOn").onclick = () => { S.profile.gdm = true; save(); render(); };
+    $("#foodHist").innerHTML = ""; return;
+  }
+  $("#foodForm").innerHTML = MEALS.map(([k, n]) => {
+    const x = m[k] || {}, f1 = sugarFlag(x.pre, "pre"), f2 = sugarFlag(x.post, "post");
+    const fl = f => f ? `<span class="flag ${f}">${{ ok: "อยู่ในเป้า", hi: "สูงกว่าเป้า", lo: "ต่ำ" }[f]}</span>` : "";
+    return `<div class="card meal"><h3>${n}</h3>
+      <label>กินอะไรไปบ้าง?<textarea name="${k}_food" placeholder="เช่น ข้าวกล้อง 2 ทัพพี แกงจืดเต้าหู้ ปลานึ่ง">${esc(x.food)}</textarea></label>
+      <div class="row"><label>น้ำตาลก่อนอาหาร (มก./ดล.)<input type="number" inputmode="numeric" min="20" max="600" name="${k}_pre" value="${esc(x.pre)}" placeholder="ไม่บังคับ">${fl(f1)}</label>
+      <label>หลังอาหาร 2 ชม. (มก./ดล.)<input type="number" inputmode="numeric" min="20" max="600" name="${k}_post" value="${esc(x.post)}" placeholder="ไม่บังคับ">${fl(f2)}</label></div></div>`;
+  }).join("") + `<button class="primary">บันทึกวันนี้</button><p class="hint">เป้าหมาย: ก่อนอาหารไม่เกิน ${S.profile.tPre} • หลังอาหาร 2 ชม. ไม่เกิน ${S.profile.tPost} มก./ดล. (ปรับได้ที่ ข้อมูลคุณแม่)</p>`;
+  let h = `<tr><th>วันที่</th><th>ก่อนเช้า</th><th>หลังเช้า</th><th>ก่อนกลางวัน</th><th>หลังกลางวัน</th><th>ก่อนเย็น</th><th>หลังเย็น</th></tr>`;
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(new Date(), -i), r = S.meals[ymd(d)] || {};
+    h += `<tr><td>${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}</td>` + ["b", "l", "d"].map(k => ["pre", "post"].map(f => { const v = r[k] && r[k][f]; const c = sugarFlag(v, f); return `<td class="${c && c !== "ok" ? c : ""}">${v !== "" && v != null ? esc(v) : "–"}</td>`; }).join("")).join("") + "</tr>";
+  }
+  $("#foodHist").innerHTML = h;
+}
+$("#foodForm").addEventListener("submit", e => {
+  e.preventDefault(); const f = e.target, o = {};
+  MEALS.forEach(([k]) => o[k] = { food: f[k + "_food"].value.trim(), pre: f[k + "_pre"].value, post: f[k + "_post"].value });
+  S.meals[foodDay] = o; save(); renderFood(); toast("บันทึกแล้ว 💕");
+});
+$("#foodDate").onchange = e => { if (e.target.value) { foodDay = e.target.value; renderFood(); } };
+$("#foodPrev").onclick = () => { foodDay = ymd(addDays(parseYmd(foodDay), -1)); renderFood(); };
+$("#foodNext").onclick = () => { foodDay = ymd(addDays(parseYmd(foodDay), 1)); renderFood(); };
+
+/* ---------- มดลูก ---------- */
+const localIso = d => `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function renderUterus() {
+  const f = $("#utForm"); if (!f.ts.value) f.ts.value = localIso(new Date());
+  const list = [...S.uterus].sort((a, b) => b.ts - a.ts), asc = [...list].reverse();
+  const tights = asc.filter(u => u.type === "tight"), now = Date.now();
+  const hr = tights.filter(u => now - u.ts < 36e5 && u.ts <= now);
+  let sum = "";
+  if (tights.length) {
+    const gaps = []; for (let i = 1; i < hr.length; i++) gaps.push((hr[i].ts - hr[i - 1].ts) / 6e4);
+    const avg = gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : null;
+    sum = `<div class="grid" style="grid-template-columns:1fr 1fr"><div class="card tile peach"><small>ใน 1 ชั่วโมงที่ผ่านมา</small><b>${hr.length} ครั้ง</b><small>ที่หน่วง</small></div>
+      <div class="card tile mint"><small>ระยะห่างเฉลี่ย</small><b>${avg != null ? avg + " นาที" : "–"}</b><small>ระหว่างการหน่วงแต่ละครั้ง</small></div></div>`;
+  }
+  $("#utSummary").innerHTML = sum;
+  $("#utList").innerHTML = list.slice(0, 40).map(u => {
+    const d = new Date(u.ts); let extra = "";
+    if (u.type === "relax") { const prev = asc.filter(x => x.ts < u.ts).pop(); if (prev && prev.type === "tight") { const s = Math.round((u.ts - prev.ts) / 1000); extra = ` • หน่วงนาน ${s >= 60 ? Math.floor(s / 60) + " นาที " : ""}${s % 60} วินาที`; } }
+    return `<div class="card log ${u.type}"><div><b>${u.type === "tight" ? "😣 หน่วง" : "😌 คลาย"}</b><br><small>${thDate(d, { day: "numeric", month: "short" })} ${thTime(d)} น.${extra}</small></div><button class="ghost small" data-del="${u.id}">ลบ</button></div>`;
+  }).join("") || `<p class="hint">ยังไม่มีบันทึก</p>`;
+}
+$("#utNow").onclick = () => { $("#utForm").ts.value = localIso(new Date()); };
+$("#utForm").addEventListener("submit", e => {
+  e.preventDefault(); const f = e.target;
+  // ถ้าเวลาในช่องตรงกับนาทีปัจจุบัน ให้เก็บละเอียดถึงวินาที
+  const picked = new Date(f.ts.value), n = new Date();
+  const ts = localIso(n) === f.ts.value ? n.getTime() : picked.getTime();
+  const type = f.type.value;
+  S.uterus.push({ id: uid(), type, ts }); save();
+  f.type.value = type === "tight" ? "relax" : "tight"; f.ts.value = localIso(new Date());
+  renderUterus(); toast(type === "tight" ? "บันทึก: หน่วง" : "บันทึก: คลาย");
+});
+$("#utList").addEventListener("click", e => { const d = e.target.closest("[data-del]"); if (d) { S.uterus = S.uterus.filter(u => u.id !== d.dataset.del); save(); renderUterus(); } });
+
+/* ---------- ลูกน้อยรายสัปดาห์ ---------- */
+let weekSel = null;
+function renderBaby() {
+  const g = ga(), cur = g ? g.info : null; if (weekSel == null) weekSel = cur || 1;
+  const w = WEEKS[weekSel], tri = weekSel < 14 ? 1 : weekSel < 28 ? 2 : 3;
+  $("#t-baby").innerHTML = `<h2>พัฒนาการลูกน้อยรายสัปดาห์</h2>
+    <div class="weekpick" id="weekPick">${Object.keys(WEEKS).map(k => `<button type="button" data-w="${k}" class="${+k === weekSel ? "on " : ""}${+k === cur ? "now" : ""}" aria-label="สัปดาห์ที่ ${k}">${k}</button>`).join("")}</div>
+    <div class="card babycard"><div class="fruit" aria-hidden="true">${w.e}</div>
+      <h3>สัปดาห์ที่ ${weekSel} • ไตรมาส ${tri}${weekSel === cur ? " (ตอนนี้)" : ""}</h3>
+      <div>ขนาดประมาณ <b>${esc(w.like)}</b></div>
+      <div class="stats"><div><small>ความยาว</small><b>${w.len ? "~" + w.len + " ซม." : "–"}</b></div><div><small>น้ำหนัก</small><b>${w.wt ? "~" + fmtWt(w.wt) : "–"}</b></div></div>
+      <p>${esc(w.t)}</p></div>
+    <p class="hint">ขนาดและน้ำหนักเป็นค่าเฉลี่ยโดยประมาณ ลูกแต่ละคนโตไม่เท่ากัน คุณหมอจะประเมินจากอัลตราซาวด์ • พัฒนาการเรียบเรียงจาก <a href="https://medlineplus.gov/ency/article/002398.htm" target="_blank" rel="noopener">MedlinePlus: Fetal development</a></p>`;
+  const on = $("#weekPick .on"); if (on && on.scrollIntoView) on.scrollIntoView({ inline: "center", block: "nearest" });
+}
+$("#t-baby").addEventListener("click", e => { const b = e.target.closest("[data-w]"); if (b) { weekSel = +b.dataset.w; renderBaby(); } });
+
+/* ---------- อาหารแลกเปลี่ยน ---------- */
+function renderEx() {
+  const q = $("#exSearch").value.trim().toLowerCase();
+  $("#exList").innerHTML = EXCHANGE.map(c => {
+    const items = c.items.filter(i => !q || (i[0] + i[1] + c.name).toLowerCase().includes(q)); if (!items.length) return "";
+    const blk = c.id === "veg" || c.id === "meat";
+    return `<div class="card ex"><h3><span class="dot" style="background:${c.color}">${c.emoji}</span>${esc(c.name)}</h3><p class="hint">${esc(c.per)}</p>
+      <ul>${items.map(i => `<li class="${blk ? "blk" : ""}"><span>${blk ? "<b>" + esc(i[0]) + "</b>" : esc(i[0])}</span><span>${esc(i[1])}</span></li>`).join("")}</ul></div>`;
+  }).join("") || `<p class="hint">ไม่พบรายการที่ค้นหา</p>`;
+  $("#exRefs").innerHTML = `<b>แหล่งอ้างอิง</b>` + EXCHANGE_REFS.map(r => `<a href="${r[1]}" target="_blank" rel="noopener">${esc(r[0])}</a>`).join("") + `<p class="hint">ปริมาณเป็นค่าโดยประมาณ ควรปรับตามคำแนะนำของคุณหมอหรือนักกำหนดอาหาร</p>`;
+}
+$("#exSearch").addEventListener("input", renderEx);
+
+/* ---------- ข้อมูลคุณแม่ ---------- */
+function fillProfile() {
+  const f = $("#t-me"), p = S.profile;
+  ["name", "hn", "hospital", "doctor", "baby", "lmp", "tPre", "tPost"].forEach(k => f.elements[k].value = p[k] ?? "");
+  f.edd.value = p.lmp ? ymd(addDays(parseYmd(p.lmp), 280)) : ""; f.gdm.checked = !!p.gdm;
+}
+$("#t-me").lmp.addEventListener("change", e => { $("#t-me").edd.value = e.target.value ? ymd(addDays(parseYmd(e.target.value), 280)) : ""; });
+$("#t-me").edd.addEventListener("change", e => { $("#t-me").lmp.value = e.target.value ? ymd(addDays(parseYmd(e.target.value), -280)) : ""; });
+$("#t-me").addEventListener("submit", e => {
+  e.preventDefault(); const f = e.target;
+  Object.assign(S.profile, { name: f.elements.name.value.trim(), hn: f.hn.value.trim(), hospital: f.hospital.value.trim(), doctor: f.doctor.value.trim(), baby: f.baby.value.trim(), lmp: f.lmp.value, gdm: f.gdm.checked, tPre: +f.tPre.value || 95, tPost: +f.tPost.value || 120 });
+  save(); weekSel = null; toast("บันทึกข้อมูลแล้ว 🌷"); show("home");
+});
+
+/* ---------- แจ้งเตือน: เสียง + สั่น + ขึ้นจอ ---------- */
+let actx;
+function unlockAudio() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch (e) { } }
+document.addEventListener("pointerdown", unlockAudio, { passive: true });
+function chime() {
+  unlockAudio(); if (!actx) return;
+  const t0 = actx.currentTime;
+  [0, .28, .56, 1.2, 1.48, 1.76].forEach((dt, i) => {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = "sine"; o.frequency.value = [880, 1175, 1568][i % 3];
+    g.gain.setValueAtTime(0.0001, t0 + dt); g.gain.exponentialRampToValueAtTime(0.5, t0 + dt + .03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + .26);
+    o.connect(g).connect(actx.destination); o.start(t0 + dt); o.stop(t0 + dt + .3);
+  });
+}
+async function notify(title, body, tag) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const opt = { body, tag, icon: "icon.svg", badge: "icon.svg", vibrate: [300, 150, 300, 150, 500], renotify: true, requireInteraction: true };
+  try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) return reg.showNotification(title, opt); } catch (e) { }
+  try { new Notification(title, opt); } catch (e) { }
+}
+function alarm(title, body, tag) {
+  $("#alarmTitle").textContent = title; $("#alarmBody").textContent = body; $("#alarm").hidden = false;
+  chime(); if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 500]);
+  notify(title, body, tag);
+}
+$("#alarmOk").onclick = () => { $("#alarm").hidden = true; if (navigator.vibrate) navigator.vibrate(0); };
+function askNotif(quiet) {
+  if (!("Notification" in window)) { if (!quiet) toast("เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนขึ้นจอ"); return; }
+  if (Notification.permission === "default") Notification.requestPermission().then(renderSet);
+  else if (!quiet) toast(Notification.permission === "granted" ? "เปิดการแจ้งเตือนอยู่แล้ว" : "การแจ้งเตือนถูกบล็อก ต้องเปิดในการตั้งค่าเบราว์เซอร์");
+}
+function renderSet() {
+  const st = !("Notification" in window) ? "เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนขึ้นจอ (ยังมีเสียงและหน้าต่างเตือนในแอป)" : { granted: "✅ เปิดการแจ้งเตือนขึ้นจอแล้ว", denied: "⛔ การแจ้งเตือนถูกบล็อก ต้องเปิดในการตั้งค่าเบราว์เซอร์", default: "ยังไม่ได้เปิดการแจ้งเตือนขึ้นจอ" }[Notification.permission];
+  $("#notifState").textContent = st + (navigator.vibrate ? "" : " • อุปกรณ์นี้ไม่รองรับการสั่นจากเว็บ");
+}
+$("#notifAsk").onclick = () => askNotif(false);
+$("#notifTest").onclick = () => alarm("ทดสอบการแจ้งเตือน", "เสียง สั่น และแจ้งเตือนขึ้นจอทำงานแบบนี้ค่ะ", "test");
+
+function tick() {
+  const now = Date.now(); let changed = false;
+  for (const a of S.appts) {
+    const t = +apptTime(a); if (now > t + 6 * 36e5) continue;
+    a.fired = a.fired || {};
+    const due = a.remind.filter(m => now >= t - m * 6e4 && !a.fired[m]);
+    if (!due.length) continue;
+    due.forEach(m => a.fired[m] = 1); changed = true;
+    const m = Math.min(...due), mins = Math.round((t - now) / 6e4);
+    const whenTxt = mins <= 0 ? "ถึงเวลานัดแล้ว" : mins < 90 ? `อีก ${mins} นาที` : mins < 1440 * 1.5 ? (mins < 1440 ? `อีก ${Math.round(mins / 60)} ชั่วโมง` : "พรุ่งนี้") : `อีก ${Math.round(mins / 1440)} วัน`;
+    alarm(`📅 นัดหมอ: ${a.title}`, `${whenTxt} • ${thDate(new Date(t))} เวลา ${a.time} น.${S.profile.hospital ? " • " + S.profile.hospital : ""}${a.note ? " • " + a.note : ""}`, "appt-" + a.id + "-" + m);
+    break;
+  }
+  const g = ga();
+  if (g && g.week >= 1 && g.week <= 42 && S.lastWeek !== g.week) {
+    const first = S.lastWeek == null; S.lastWeek = g.week; changed = true;
+    if (!first && $("#alarm").hidden) alarm(`👶 ${S.profile.baby ? "น้อง" + S.profile.baby : "ลูกน้อย"}อายุครรภ์ ${g.week} สัปดาห์แล้ว`, `ไตรมาส ${g.tri} • ตัวประมาณ${WEEKS[g.info].like} • ${WEEKS[g.info].t}`, "week-" + g.week);
+  }
+  if (changed) { save(); if (!$("#p-home").hidden) renderHome(); }
+}
+
+/* ---------- สำรองข้อมูล ---------- */
+$("#exportBtn").onclick = () => dl(new Blob([JSON.stringify(S, null, 2)], { type: "application/json" }), `momnote-backup-${ymd(new Date())}.json`);
+$("#importFile").onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  try {
+    const d = JSON.parse(await file.text());
+    if (!d || typeof d !== "object" || !d.profile) throw 0;
+    if (!confirm("แทนที่ข้อมูลในเครื่องนี้ด้วยไฟล์สำรอง?")) return;
+    S = { ...DEFAULT, ...d, profile: { ...DEFAULT.profile, ...d.profile } }; save(); fillProfile(); render(); toast("นำเข้าข้อมูลแล้ว");
+  } catch (err) { toast("ไฟล์ไม่ถูกต้อง"); }
+  e.target.value = "";
+};
+
+/* ---------- เริ่มทำงาน ---------- */
+function render() {
+  $("#todayText").textContent = thDate(new Date(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  renderHome(); renderAppt(); renderFood(); renderUterus(); renderBaby(); renderEx(); renderSet();
+}
+fillProfile(); render(); tick();
+setInterval(tick, 20000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { renderHome(); tick(); } });
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => { });

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MOMNOTE สมุดบันทึกคุณแม่</title>
+<meta name="theme-color" content="#f7a6a0">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Mali:wght@500;600;700&family=Sarabun:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icon.svg" alt=""><span>MOMNOTE</span></div>
+  <div class="today" id="todayText"></div>
+</header>
+
+<main>
+  <!-- หน้าหลัก -->
+  <section id="p-home" class="page"></section>
+
+  <!-- นัดหมอ -->
+  <section id="p-appt" class="page" hidden>
+    <h2>ปฏิทินนัดหมอ</h2>
+    <div class="card">
+      <div class="calhead">
+        <button class="ghost" id="calPrev" aria-label="เดือนก่อน">‹</button>
+        <b id="calTitle"></b>
+        <button class="ghost" id="calNext" aria-label="เดือนถัดไป">›</button>
+      </div>
+      <div class="cal" id="cal"></div>
+    </div>
+    <form class="card" id="apptForm">
+      <h3>เพิ่มนัดหมาย</h3>
+      <label>เรื่องที่นัด<input name="title" required placeholder="เช่น ฝากครรภ์ / อัลตราซาวด์ / เจาะเลือด"></label>
+      <div class="row">
+        <label>วันที่<input type="date" name="date" required></label>
+        <label>เวลา<input type="time" name="time" required value="09:00"></label>
+      </div>
+      <label>หมายเหตุ<input name="note" placeholder="เช่น งดน้ำงดอาหารหลังเที่ยงคืน"></label>
+      <fieldset><legend>เตือนล่วงหน้า</legend>
+        <label class="chk"><input type="checkbox" name="r" value="1440" checked>1 วันก่อน</label>
+        <label class="chk"><input type="checkbox" name="r" value="60" checked>1 ชั่วโมงก่อน</label>
+        <label class="chk"><input type="checkbox" name="r" value="0" checked>ตรงเวลา</label>
+      </fieldset>
+      <button class="primary">บันทึกนัดหมาย</button>
+    </form>
+    <h3>นัดหมายทั้งหมด</h3>
+    <div id="apptList"></div>
+  </section>
+
+  <!-- อาหาร / น้ำตาล -->
+  <section id="p-food" class="page" hidden>
+    <h2>บันทึกอาหารและค่าน้ำตาล</h2>
+    <p class="hint">สำหรับคุณแม่ที่มีภาวะเบาหวานขณะตั้งครรภ์ ค่าน้ำตาลไม่บังคับกรอก</p>
+    <div class="card datebar">
+      <button class="ghost" id="foodPrev" aria-label="วันก่อน">‹</button>
+      <input type="date" id="foodDate" aria-label="วันที่บันทึก">
+      <button class="ghost" id="foodNext" aria-label="วันถัดไป">›</button>
+    </div>
+    <form id="foodForm"></form>
+    <h3>ย้อนหลัง 7 วัน</h3>
+    <div class="card scroll"><table class="tbl" id="foodHist"></table></div>
+  </section>
+
+  <!-- มดลูก -->
+  <section id="p-uterus" class="page" hidden>
+    <h2>บันทึกอาการมดลูก</h2>
+    <p class="hint">ใช้ช่วงสัปดาห์ใกล้คลอด กดเมื่อเริ่มหน่วง และกดอีกครั้งเมื่อคลาย</p>
+    <form class="card" id="utForm">
+      <div class="seg">
+        <label><input type="radio" name="type" value="tight" checked><span>😣 หน่วง</span></label>
+        <label><input type="radio" name="type" value="relax"><span>😌 คลาย</span></label>
+      </div>
+      <div class="row">
+        <label>เวลา<input type="datetime-local" name="ts" required></label>
+        <button type="button" class="ghost wide" id="utNow">ใช้เวลาปัจจุบัน</button>
+      </div>
+      <button class="primary">บันทึก</button>
+    </form>
+    <div id="utSummary"></div>
+    <h3>รายการล่าสุด</h3>
+    <div id="utList"></div>
+    <p class="warn">หากมดลูกหน่วงถี่สม่ำเสมอ มีน้ำเดิน มีเลือดออก หรือลูกดิ้นน้อยลง ให้ติดต่อโรงพยาบาลที่ฝากครรภ์ทันที</p>
+  </section>
+
+  <!-- เมนู -->
+  <section id="p-more" class="page" hidden>
+    <div class="tabs" id="moreTabs">
+      <button data-t="baby" class="on">ลูกน้อย</button>
+      <button data-t="ex">อาหารแลกเปลี่ยน</button>
+      <button data-t="me">ข้อมูลคุณแม่</button>
+      <button data-t="set">ตั้งค่า</button>
+    </div>
+
+    <div id="t-baby"></div>
+
+    <div id="t-ex" hidden>
+      <h2>ตารางอาหารแลกเปลี่ยน</h2>
+      <p class="hint">อาหารในหมวดเดียวกัน 1 ส่วน แลกเปลี่ยนกันได้ เช่น ข้าวสวย 1 ทัพพี = ขนมปัง 1 แผ่น</p>
+      <input id="exSearch" type="search" placeholder="ค้นหาอาหาร เช่น ขนมปัง กล้วย" aria-label="ค้นหาอาหาร">
+      <div id="exList"></div>
+      <div class="card refs" id="exRefs"></div>
+    </div>
+
+    <form id="t-me" class="card" hidden>
+      <h2>ข้อมูลคุณแม่</h2>
+      <label>ชื่อ - สกุล<input name="name" autocomplete="name"></label>
+      <label>รหัสคนไข้ (HN)<input name="hn" inputmode="numeric" placeholder="เลข HN"></label>
+      <label>โรงพยาบาลที่ฝากครรภ์<input name="hospital"></label>
+      <label>ชื่อคุณหมอที่ฝากครรภ์<input name="doctor"></label>
+      <label>ชื่อลูก<input name="baby" placeholder="ชื่อเล่นหรือชื่อที่ตั้งใจไว้"></label>
+      <fieldset><legend>ใช้คำนวณอายุครรภ์ (กรอกอย่างใดอย่างหนึ่ง)</legend>
+        <label>วันแรกของประจำเดือนครั้งสุดท้าย<input type="date" name="lmp"></label>
+        <label>หรือ กำหนดคลอดที่คุณหมอแจ้ง<input type="date" name="edd"></label>
+      </fieldset>
+      <label class="chk"><input type="checkbox" name="gdm">มีภาวะเบาหวานขณะตั้งครรภ์ (เปิดบันทึกอาหาร/น้ำตาล)</label>
+      <div class="row">
+        <label>เป้าน้ำตาลก่อนอาหาร (มก./ดล.)<input type="number" name="tPre" min="60" max="200"></label>
+        <label>เป้าหลังอาหาร 2 ชม.<input type="number" name="tPost" min="60" max="250"></label>
+      </div>
+      <p class="hint">ค่าเริ่มต้น 95 / 120 เป็นเป้าหมายที่ใช้กันทั่วไป ควรปรับตามที่คุณหมอกำหนด</p>
+      <button class="primary">บันทึกข้อมูล</button>
+    </form>
+
+    <div id="t-set" hidden>
+      <h2>ตั้งค่า</h2>
+      <div class="card">
+        <h3>การแจ้งเตือน</h3>
+        <p id="notifState" class="hint"></p>
+        <button class="primary" id="notifAsk">เปิดการแจ้งเตือนขึ้นจอ</button>
+        <button class="ghost wide" id="notifTest">ทดสอบเสียง + สั่น + แจ้งเตือน</button>
+        <p class="hint">การแจ้งเตือนจะทำงานเมื่อเปิดแอปค้างไว้หรือเปิดอยู่เบื้องหลัง บน iPhone ต้องกด “เพิ่มไปยังหน้าจอโฮม” ก่อน และ iPhone ไม่รองรับการสั่นจากเว็บ เพื่อความชัวร์ กด “เพิ่มลงปฏิทินมือถือ” ที่นัดหมายแต่ละรายการได้</p>
+      </div>
+      <div class="card">
+        <h3>สำรองข้อมูล</h3>
+        <p class="hint">ข้อมูลทั้งหมดเก็บอยู่ในเครื่องนี้เท่านั้น ไม่ได้ส่งขึ้นอินเทอร์เน็ต</p>
+        <button class="ghost wide" id="exportBtn">ดาวน์โหลดไฟล์สำรอง</button>
+        <label class="ghost wide filebtn">นำเข้าไฟล์สำรอง<input type="file" id="importFile" accept="application/json" hidden></label>
+      </div>
+    </div>
+  </section>
+</main>
+
+<nav class="bottom" id="nav">
+  <button data-p="home" class="on"><i>🏠</i>หน้าหลัก</button>
+  <button data-p="appt"><i>📅</i>นัดหมอ</button>
+  <button data-p="food"><i>🍚</i>อาหาร</button>
+  <button data-p="uterus"><i>🤰</i>มดลูก</button>
+  <button data-p="more"><i>🌼</i>เพิ่มเติม</button>
+</nav>
+
+<div class="modal" id="alarm" hidden role="alertdialog" aria-modal="true" aria-labelledby="alarmTitle">
+  <div class="modalbox">
+    <div class="bell">🔔</div>
+    <h3 id="alarmTitle"></h3>
+    <p id="alarmBody"></p>
+    <button class="primary" id="alarmOk">รับทราบ</button>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
