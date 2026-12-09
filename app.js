@@ -338,7 +338,7 @@ function chime() {
 }
 async function notify(title, body, tag) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
-  const opt = { body, tag, icon: "icon.svg", badge: "icon.svg", vibrate: [300, 150, 300, 150, 500], renotify: true, requireInteraction: true };
+  const opt = { body, tag, icon: "icon-192.png", badge: "icon-192.png", vibrate: [300, 150, 300, 150, 500], renotify: true, requireInteraction: true };
   try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) return reg.showNotification(title, opt); } catch (e) { }
   try { new Notification(title, opt); } catch (e) { }
 }
