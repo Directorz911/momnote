@@ -191,8 +191,10 @@ function renderFood() {
       <label>หลังอาหาร 2 ชม. (มก./ดล.)<input type="number" inputmode="numeric" min="20" max="600" name="${k}_post" value="${esc(x.post)}" placeholder="ไม่บังคับ">${fl(f2)}</label></div></div>`;
   }).join("") + `<button class="primary">บันทึกวันนี้</button><p class="hint">เป้าหมาย: ก่อนอาหารไม่เกิน ${S.profile.tPre} • หลังอาหาร 2 ชม. ไม่เกิน ${S.profile.tPost} มก./ดล. (ปรับได้ที่ ข้อมูลคุณแม่)</p>`;
   let h = `<tr><th>วันที่</th><th>ก่อนเช้า</th><th>หลังเช้า</th><th>ก่อนกลางวัน</th><th>หลังกลางวัน</th><th>ก่อนเย็น</th><th>หลังเย็น</th><th>ก่อนนอน</th></tr>`;
-  for (let i = 0; i < 7; i++) {
-    const d = addDays(new Date(), -i), r = S.meals[ymd(d)] || {};
+  const rec = Object.keys(S.meals).filter(hasRecord).sort().reverse().slice(0, 7);
+  if (!rec.length) h += `<tr><td colspan="8">ยังไม่มีบันทึก</td></tr>`;
+  for (const key of rec) {
+    const d = parseYmd(key), r = S.meals[key] || {};
     h += `<tr><td>${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}</td>` + ["b", "l", "d"].map(k => ["pre", "post"].map(f => { const v = r[k] && r[k][f]; const c = sugarFlag(v, f); return `<td class="${c && c !== "ok" ? c : ""}">${v !== "" && v != null ? esc(v) : "–"}</td>`; }).join("")).join("") + (() => { const v = r.n && r.n.pre; const c = sugarFlag(v, "pre"); return `<td class="${c && c !== "ok" ? c : ""}">${v !== "" && v != null ? esc(v) : "–"}</td>`; })() + "</tr>";
   }
   $("#foodHist").innerHTML = h;
@@ -209,12 +211,16 @@ $("#foodNext").onclick = () => { foodDay = ymd(addDays(parseYmd(foodDay), 1)); r
 /* ---------- พิมพ์แบบฟอร์มส่งคุณหมอ ---------- */
 const PRINT_ROWS = [["b", "มื้อเช้า"], ["l", "มื้อกลางวัน"], ["d", "มื้อเย็น"], ["n", "ก่อนนอน"]];
 const beDate = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear() + 543}`;
+function hasRecord(day) { const m = S.meals[day]; return !!m && Object.values(m).some(x => x && (x.food || (x.pre !== "" && x.pre != null) || (x.post !== "" && x.post != null))); }
 function setRange(from, to) { $("#pFrom").value = ymd(from); $("#pTo").value = ymd(to); }
 function buildPrint() {
   let a = $("#pFrom").value, b = $("#pTo").value;
   if (!a || !b) { toast("เลือกช่วงวันที่ก่อน"); return false; }
   if (a > b) [a, b] = [b, a];
-  const days = []; for (let d = parseYmd(a); ymd(d) <= b && days.length < 366; d = addDays(d, 1)) days.push(new Date(d));
+  let days = []; for (let d = parseYmd(a); ymd(d) <= b && days.length < 366; d = addDays(d, 1)) days.push(new Date(d));
+  // ข้ามวันที่ไม่ได้บันทึก เพื่อให้ตารางต่อเนื่องกัน
+  if ($("#pSkip").checked) days = days.filter(d => hasRecord(ymd(d)));
+  if (!days.length) { toast("ช่วงที่เลือกยังไม่มีบันทึก"); return false; }
   const p = S.profile, pages = []; for (let i = 0; i < days.length; i += 7) pages.push(days.slice(i, i + 7));
   const v = x => x !== "" && x != null ? esc(x) : "";
   $("#printArea").innerHTML = pages.map((pg, pi) => {
@@ -233,6 +239,7 @@ function buildPrint() {
 }
 $("#pWeek").onclick = () => { const t = new Date(); setRange(addDays(t, -6), t); };
 $("#pMonth").onclick = () => { const t = parseYmd(foodDay); setRange(new Date(t.getFullYear(), t.getMonth(), 1), new Date(t.getFullYear(), t.getMonth() + 1, 0)); };
+$("#pAll").onclick = () => { const k = Object.keys(S.meals).filter(hasRecord).sort(); if (!k.length) return toast("ยังไม่มีบันทึก"); setRange(parseYmd(k[0]), parseYmd(k[k.length - 1])); };
 $("#pDay").onclick = () => { const t = parseYmd(foodDay); setRange(t, t); };
 $("#pPrint").onclick = () => { if (buildPrint()) window.print(); };
 setRange(addDays(new Date(), -6), new Date());

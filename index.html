@@ -63,13 +63,14 @@
       <button class="ghost" id="foodNext" aria-label="วันถัดไป">›</button>
     </div>
     <form id="foodForm"></form>
-    <h3>ย้อนหลัง 7 วัน</h3>
+    <h3>บันทึกล่าสุด 7 วัน</h3>
     <div class="card scroll"><table class="tbl" id="foodHist"></table></div>
     <div class="card" id="printCard">
       <h3>🖨️ พิมพ์แบบฟอร์มส่งคุณหมอ</h3>
       <p class="hint">ออกเป็นตารางบันทึกค่าน้ำตาลและอาหาร หน้าละ 7 วัน (A4) เลือกพิมพ์หรือบันทึกเป็น PDF ได้</p>
       <div class="row">
         <button type="button" class="ghost small" id="pWeek">7 วันล่าสุด</button>
+        <button type="button" class="ghost small" id="pAll">ทั้งหมด</button>
         <button type="button" class="ghost small" id="pMonth">ทั้งเดือน</button>
         <button type="button" class="ghost small" id="pDay">เฉพาะวันที่เลือก</button>
       </div>
@@ -77,6 +78,7 @@
         <label>ตั้งแต่วันที่<input type="date" id="pFrom"></label>
         <label>ถึงวันที่<input type="date" id="pTo"></label>
       </div>
+      <label class="chk"><input type="checkbox" id="pSkip" checked>เรียงต่อกันเฉพาะวันที่มีบันทึก (ไม่เว้นวันว่าง)</label>
       <button type="button" class="primary" id="pPrint">พิมพ์ / บันทึกเป็น PDF</button>
     </div>
   </section>
