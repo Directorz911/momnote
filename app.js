@@ -22,7 +22,26 @@ function load() {
   } catch (e) { /* ใช้ค่าเริ่มต้น */ }
   return JSON.parse(JSON.stringify(DEFAULT));
 }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("บันทึกลงเครื่องไม่สำเร็จ"); } }
+/* เก็บข้อมูล 2 ที่: localStorage และ IndexedDB (สำเนาสำรอง กู้คืนอัตโนมัติถ้าที่แรกหาย) */
+let idbReady = false, lsWarned = false;
+function idbOpen() { return new Promise((res, rej) => { const r = indexedDB.open("momnote", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function idbSet(v) { try { const db = await idbOpen(); db.transaction("kv", "readwrite").objectStore("kv").put(v, "state"); } catch (e) { } }
+async function idbGet() { try { const db = await idbOpen(); return await new Promise(res => { const q = db.transaction("kv").objectStore("kv").get("state"); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch (e) { return null; } }
+function save() {
+  S.savedAt = Date.now();
+  const j = JSON.stringify(S);
+  try { localStorage.setItem(KEY, j); } catch (e) { if (!lsWarned) { lsWarned = true; toast("เบราว์เซอร์นี้ไม่ให้เก็บข้อมูลถาวร (อาจเป็นโหมดส่วนตัว)"); } }
+  if (idbReady) idbSet(j);
+}
+async function restoreCheck() {
+  let hadLocal = false; try { hadLocal = !!localStorage.getItem(KEY); } catch (e) { }
+  if (!hadLocal) {
+    const j = await idbGet();
+    if (j) { try { const d = JSON.parse(j); S = { ...DEFAULT, ...d, profile: { ...DEFAULT.profile, ...(d.profile || {}) } }; idbReady = true; save(); fillProfile(); render(); toast("กู้คืนข้อมูลเดิมแล้ว 💕"); return; } catch (e) { } }
+  }
+  idbReady = true; if (hadLocal) idbSet(JSON.stringify(S));
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { }
+}
 let toastTimer;
 function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 2400); }
 
@@ -199,11 +218,14 @@ function renderFood() {
   }
   $("#foodHist").innerHTML = h;
 }
-$("#foodForm").addEventListener("submit", e => {
-  e.preventDefault(); const f = e.target, o = {};
-  MEALS.forEach(([k]) => o[k] = { food: f[k + "_food"].value.trim(), pre: f[k + "_pre"].value, post: f[k + "_post"].value });
-  S.meals[foodDay] = o; save(); renderFood(); toast("บันทึกแล้ว 💕");
-});
+function collectFood() {
+  const f = $("#foodForm"), o = {}; if (!f.elements.b_food) return false;
+  MEALS.forEach(([k]) => o[k] = { food: f.elements[k + "_food"].value.trim(), pre: f.elements[k + "_pre"].value, post: f.elements[k + "_post"].value });
+  S.meals[foodDay] = o; save(); return true;
+}
+$("#foodForm").addEventListener("submit", e => { e.preventDefault(); if (collectFood()) { renderFood(); toast("บันทึกแล้ว 💕"); } });
+// บันทึกอัตโนมัติทุกครั้งที่พิมพ์ ไม่ต้องรอกดปุ่ม
+$("#foodForm").addEventListener("input", collectFood);
 $("#foodDate").onchange = e => { if (e.target.value) { foodDay = e.target.value; renderFood(); } };
 $("#foodPrev").onclick = () => { foodDay = ymd(addDays(parseYmd(foodDay), -1)); renderFood(); };
 $("#foodNext").onclick = () => { foodDay = ymd(addDays(parseYmd(foodDay), 1)); renderFood(); };
@@ -316,11 +338,14 @@ function fillProfile() {
 }
 $("#t-me").lmp.addEventListener("change", e => { $("#t-me").edd.value = e.target.value ? ymd(addDays(parseYmd(e.target.value), 280)) : ""; });
 $("#t-me").edd.addEventListener("change", e => { $("#t-me").lmp.value = e.target.value ? ymd(addDays(parseYmd(e.target.value), -280)) : ""; });
-$("#t-me").addEventListener("submit", e => {
-  e.preventDefault(); const f = e.target;
+function saveProfile() {
+  const f = $("#t-me");
   Object.assign(S.profile, { name: f.elements.name.value.trim(), hn: f.hn.value.trim(), hospital: f.hospital.value.trim(), doctor: f.doctor.value.trim(), baby: f.baby.value.trim(), lmp: f.lmp.value, gdm: f.gdm.checked, tPre: +f.tPre.value || 95, tPost: +f.tPost.value || 120 });
-  save(); weekSel = null; toast("บันทึกข้อมูลแล้ว 🌷"); show("home");
-});
+  save(); weekSel = null;
+}
+$("#t-me").addEventListener("submit", e => { e.preventDefault(); saveProfile(); toast("บันทึกข้อมูลแล้ว 🌷"); show("home"); });
+$("#t-me").addEventListener("input", saveProfile);
+$("#t-me").addEventListener("change", saveProfile);
 
 /* ---------- แจ้งเตือน: เสียง + สั่น + ขึ้นจอ ---------- */
 let actx;
@@ -355,6 +380,7 @@ function askNotif(quiet) {
 }
 function renderSet() {
   const st = !("Notification" in window) ? "เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนขึ้นจอ (ยังมีเสียงและหน้าต่างเตือนในแอป)" : { granted: "✅ เปิดการแจ้งเตือนขึ้นจอแล้ว", denied: "⛔ การแจ้งเตือนถูกบล็อก ต้องเปิดในการตั้งค่าเบราว์เซอร์", default: "ยังไม่ได้เปิดการแจ้งเตือนขึ้นจอ" }[Notification.permission];
+  const sv = $("#saveState"); if (sv) sv.textContent = S.savedAt ? "บันทึกล่าสุด: " + thDate(new Date(S.savedAt), { day: "numeric", month: "short" }) + " " + thTime(new Date(S.savedAt)) + " น. • ข้อมูลบันทึกอัตโนมัติทุกครั้งที่กรอก" : "ยังไม่มีข้อมูลที่บันทึก";
   $("#notifState").textContent = st + (navigator.vibrate ? "" : " • อุปกรณ์นี้ไม่รองรับการสั่นจากเว็บ");
 }
 $("#notifAsk").onclick = () => askNotif(false);
@@ -399,7 +425,11 @@ function render() {
   $("#todayText").textContent = thDate(new Date(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   renderHome(); renderAppt(); renderFood(); renderUterus(); renderBaby(); renderEx(); renderSet();
 }
-fillProfile(); render(); tick();
+fillProfile(); render(); tick(); restoreCheck();
+// บันทึกซ้ำอีกครั้งตอนสลับ/ปิดแอป กันข้อมูลที่กำลังพิมพ์ค้างหาย
+const flush = () => { if (!$("#p-food").hidden) collectFood(); else save(); };
+window.addEventListener("pagehide", flush);
+document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 setInterval(tick, 20000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { renderHome(); tick(); } });
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => { });
