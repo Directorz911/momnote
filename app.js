@@ -88,7 +88,7 @@ function renderHome() {
   if (p.gdm) {
     const m = S.meals[today] || {}, miss = [["b", "เช้า"], ["l", "กลางวัน"], ["d", "เย็น"]].filter(([k]) => !(m[k] && m[k].food)).map(x => x[1]);
     const bad = [];
-    [["b", "เช้า"], ["l", "กลางวัน"], ["d", "เย็น"]].forEach(([k, n]) => {
+    [["b", "เช้า"], ["l", "กลางวัน"], ["d", "เย็น"], ["n", "นอน"]].forEach(([k, n]) => {
       const x = m[k] || {};
       const f1 = sugarFlag(x.pre, "pre"), f2 = sugarFlag(x.post, "post");
       if (f1 === "hi") bad.push(`ก่อน${n} ${x.pre} สูงกว่าเป้า`); if (f1 === "lo") bad.push(`ก่อน${n} ${x.pre} ต่ำ`);
@@ -121,7 +121,7 @@ function renderHome() {
 function fmtWt(g) { return g >= 1000 ? (g / 1000).toFixed(1) + " กก." : g + " ก."; }
 function lastSugar() {
   const ds = Object.keys(S.meals).sort().reverse();
-  const order = [["d", "post", "หลังเย็น"], ["d", "pre", "ก่อนเย็น"], ["l", "post", "หลังกลางวัน"], ["l", "pre", "ก่อนกลางวัน"], ["b", "post", "หลังเช้า"], ["b", "pre", "ก่อนเช้า"]];
+  const order = [["n", "post", "หลังมื้อก่อนนอน"], ["n", "pre", "ก่อนนอน"], ["d", "post", "หลังเย็น"], ["d", "pre", "ก่อนเย็น"], ["l", "post", "หลังกลางวัน"], ["l", "pre", "ก่อนกลางวัน"], ["b", "post", "หลังเช้า"], ["b", "pre", "ก่อนเช้า"]];
   for (const d of ds) for (const [k, f, n] of order) { const v = S.meals[d][k] && S.meals[d][k][f]; if (v !== "" && v != null) return { v, label: `${n} ${parseYmd(d).getDate()} ${MONTHS_SHORT[parseYmd(d).getMonth()]}` }; }
   return null;
 }
@@ -172,7 +172,7 @@ function downloadIcs(a) {
 function dl(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 
 /* ---------- อาหาร / น้ำตาล ---------- */
-const MEALS = [["b", "🌤️ อาหารเช้า"], ["l", "☀️ อาหารกลางวัน"], ["d", "🌙 อาหารเย็น"]];
+const MEALS = [["b", "🌤️ อาหารเช้า"], ["l", "☀️ อาหารกลางวัน"], ["d", "🌙 อาหารเย็น"], ["n", "🌛 ก่อนนอน"]];
 let foodDay = ymd(new Date());
 function renderFood() {
   $("#foodDate").value = foodDay;
@@ -190,10 +190,10 @@ function renderFood() {
       <div class="row"><label>น้ำตาลก่อนอาหาร (มก./ดล.)<input type="number" inputmode="numeric" min="20" max="600" name="${k}_pre" value="${esc(x.pre)}" placeholder="ไม่บังคับ">${fl(f1)}</label>
       <label>หลังอาหาร 2 ชม. (มก./ดล.)<input type="number" inputmode="numeric" min="20" max="600" name="${k}_post" value="${esc(x.post)}" placeholder="ไม่บังคับ">${fl(f2)}</label></div></div>`;
   }).join("") + `<button class="primary">บันทึกวันนี้</button><p class="hint">เป้าหมาย: ก่อนอาหารไม่เกิน ${S.profile.tPre} • หลังอาหาร 2 ชม. ไม่เกิน ${S.profile.tPost} มก./ดล. (ปรับได้ที่ ข้อมูลคุณแม่)</p>`;
-  let h = `<tr><th>วันที่</th><th>ก่อนเช้า</th><th>หลังเช้า</th><th>ก่อนกลางวัน</th><th>หลังกลางวัน</th><th>ก่อนเย็น</th><th>หลังเย็น</th></tr>`;
+  let h = `<tr><th>วันที่</th><th>ก่อนเช้า</th><th>หลังเช้า</th><th>ก่อนกลางวัน</th><th>หลังกลางวัน</th><th>ก่อนเย็น</th><th>หลังเย็น</th><th>ก่อนนอน</th></tr>`;
   for (let i = 0; i < 7; i++) {
     const d = addDays(new Date(), -i), r = S.meals[ymd(d)] || {};
-    h += `<tr><td>${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}</td>` + ["b", "l", "d"].map(k => ["pre", "post"].map(f => { const v = r[k] && r[k][f]; const c = sugarFlag(v, f); return `<td class="${c && c !== "ok" ? c : ""}">${v !== "" && v != null ? esc(v) : "–"}</td>`; }).join("")).join("") + "</tr>";
+    h += `<tr><td>${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}</td>` + ["b", "l", "d"].map(k => ["pre", "post"].map(f => { const v = r[k] && r[k][f]; const c = sugarFlag(v, f); return `<td class="${c && c !== "ok" ? c : ""}">${v !== "" && v != null ? esc(v) : "–"}</td>`; }).join("")).join("") + (() => { const v = r.n && r.n.pre; const c = sugarFlag(v, "pre"); return `<td class="${c && c !== "ok" ? c : ""}">${v !== "" && v != null ? esc(v) : "–"}</td>`; })() + "</tr>";
   }
   $("#foodHist").innerHTML = h;
 }
@@ -205,6 +205,37 @@ $("#foodForm").addEventListener("submit", e => {
 $("#foodDate").onchange = e => { if (e.target.value) { foodDay = e.target.value; renderFood(); } };
 $("#foodPrev").onclick = () => { foodDay = ymd(addDays(parseYmd(foodDay), -1)); renderFood(); };
 $("#foodNext").onclick = () => { foodDay = ymd(addDays(parseYmd(foodDay), 1)); renderFood(); };
+
+/* ---------- พิมพ์แบบฟอร์มส่งคุณหมอ ---------- */
+const PRINT_ROWS = [["b", "มื้อเช้า"], ["l", "มื้อกลางวัน"], ["d", "มื้อเย็น"], ["n", "ก่อนนอน"]];
+const beDate = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear() + 543}`;
+function setRange(from, to) { $("#pFrom").value = ymd(from); $("#pTo").value = ymd(to); }
+function buildPrint() {
+  let a = $("#pFrom").value, b = $("#pTo").value;
+  if (!a || !b) { toast("เลือกช่วงวันที่ก่อน"); return false; }
+  if (a > b) [a, b] = [b, a];
+  const days = []; for (let d = parseYmd(a); ymd(d) <= b && days.length < 366; d = addDays(d, 1)) days.push(new Date(d));
+  const p = S.profile, pages = []; for (let i = 0; i < days.length; i += 7) pages.push(days.slice(i, i + 7));
+  const v = x => x !== "" && x != null ? esc(x) : "";
+  $("#printArea").innerHTML = pages.map((pg, pi) => {
+    while (pg.length < 7) pg.push(null); // เติมแถวว่างให้ครบ 7 วันเหมือนแบบฟอร์ม
+    return `<div class="sheet"><div class="phead"><div class="ptitle">ตารางบันทึกค่าน้ำตาลในเลือดและอาหารที่รับประทาน
+        <div class="pbox pname">ชื่อ-สกุล <u>${esc(p.name) || "&nbsp;"}</u><br>HN <u>${esc(p.hn) || "&nbsp;"}</u></div></div>
+      <div class="pbox pinfo"><b>ก่อนอาหาร</b><br>เช้า / กลางวัน / เย็น<br><b>หลังอาหาร 2 ชั่วโมง</b><br>วันละ ..................ครั้ง มื้อไหนก็ได้</div></div>
+      <div class="ptarget"><b>เป้าหมายควบคุม ก่อนอาหาร ต่ำกว่า ${esc(p.tPre)} mg/dl</b><b>หลังอาหารครบ 2 ชั่วโมง ต่ำกว่า ${esc(p.tPost)} mg/dl</b></div>
+      <table class="ptbl"><colgroup><col style="width:27mm"><col style="width:24mm"><col style="width:19mm"><col style="width:19mm"><col></colgroup><thead><tr><th rowspan="2" class="c1">ว/ด/ป</th><th rowspan="2" class="c2">มื้ออาหาร</th><th colspan="2">ค่าน้ำตาล</th><th rowspan="2">บันทึกอาหารที่รับประทาน</th></tr><tr><th class="c3">ก่อน</th><th class="c3">หลัง</th></tr></thead><tbody>
+      ${pg.map(d => { const m = d ? S.meals[ymd(d)] || {} : {};
+        return PRINT_ROWS.map(([k, n], i) => { const x = m[k] || {};
+          return `<tr class="${i === 3 ? "last" : ""}">${i === 0 ? `<td rowspan="4" class="c1">${d ? beDate(d) : ""}</td>` : ""}<td class="c2">${n}</td><td class="c3">${v(x.pre)}</td><td class="c3">${v(x.post)}</td><td class="food${(x.food || "").length > 200 ? " xs" : (x.food || "").length > 100 ? " sm" : ""}">${v(x.food)}</td></tr>`; }).join(""); }).join("")}
+      </tbody></table><div class="pfoot">MOMNOTE • หน้า ${pi + 1}/${pages.length}</div></div>`;
+  }).join("");
+  return true;
+}
+$("#pWeek").onclick = () => { const t = new Date(); setRange(addDays(t, -6), t); };
+$("#pMonth").onclick = () => { const t = parseYmd(foodDay); setRange(new Date(t.getFullYear(), t.getMonth(), 1), new Date(t.getFullYear(), t.getMonth() + 1, 0)); };
+$("#pDay").onclick = () => { const t = parseYmd(foodDay); setRange(t, t); };
+$("#pPrint").onclick = () => { if (buildPrint()) window.print(); };
+setRange(addDays(new Date(), -6), new Date());
 
 /* ---------- มดลูก ---------- */
 const localIso = d => `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
