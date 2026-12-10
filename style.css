@@ -164,3 +164,11 @@ nav.bottom button.on{color:var(--pink);background:var(--pink-soft);font-weight:6
   .ptbl tr.last td,.ptbl td.c1{border-bottom-width:1.6px}
   .pfoot{text-align:right;font-size:8pt;color:#555;margin-top:1mm}
 }
+
+/* มื้อที่บันทึกแล้ว: ล็อกเป็นสีเทา */
+.meal h3 .flag{margin:0 0 0 auto;font-family:"Sarabun",sans-serif;font-weight:500}
+.meal.locked{background:#f3f0ee;border-color:#e2dcd8;box-shadow:none}
+.meal.locked label{color:#9a9090}
+.meal.locked input,.meal.locked textarea{background:#e9e5e2;border-color:#ddd6d2;color:#6f6565;-webkit-text-fill-color:#6f6565;opacity:1;resize:none}
+.meal.locked .ghost{background:#fff;border:1.5px solid var(--line)}
+.meal button.primary{margin-top:10px}

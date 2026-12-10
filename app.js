@@ -204,11 +204,13 @@ function renderFood() {
   $("#foodForm").innerHTML = MEALS.map(([k, n]) => {
     const x = m[k] || {}, f1 = sugarFlag(x.pre, "pre"), f2 = sugarFlag(x.post, "post");
     const fl = f => f ? `<span class="flag ${f}">${{ ok: "อยู่ในเป้า", hi: "สูงกว่าเป้า", lo: "ต่ำ" }[f]}</span>` : "";
-    return `<div class="card meal"><h3>${n}</h3>
-      <label>กินอะไรไปบ้าง?<textarea name="${k}_food" placeholder="เช่น ข้าวกล้อง 2 ทัพพี แกงจืดเต้าหู้ ปลานึ่ง">${esc(x.food)}</textarea></label>
-      <div class="row"><label>น้ำตาลก่อนอาหาร (มก./ดล.)<input type="number" inputmode="numeric" min="20" max="600" name="${k}_pre" value="${esc(x.pre)}" placeholder="ไม่บังคับ">${fl(f1)}</label>
-      <label>หลังอาหาร 2 ชม. (มก./ดล.)<input type="number" inputmode="numeric" min="20" max="600" name="${k}_post" value="${esc(x.post)}" placeholder="ไม่บังคับ">${fl(f2)}</label></div></div>`;
-  }).join("") + `<button class="primary">บันทึกวันนี้</button><p class="hint">เป้าหมาย: ก่อนอาหารไม่เกิน ${S.profile.tPre} • หลังอาหาร 2 ชม. ไม่เกิน ${S.profile.tPost} มก./ดล. (ปรับได้ที่ ข้อมูลคุณแม่)</p>`;
+    const L = x.locked ? " disabled" : "";
+    return `<div class="card meal${x.locked ? " locked" : ""}"><h3>${n}${x.locked ? `<span class="flag ok">✓ บันทึกแล้ว</span>` : ""}</h3>
+      <label>กินอะไรไปบ้าง?<textarea name="${k}_food"${L} placeholder="เช่น ข้าวกล้อง 2 ทัพพี แกงจืดเต้าหู้ ปลานึ่ง">${esc(x.food)}</textarea></label>
+      <div class="row"><label>น้ำตาลก่อนอาหาร (มก./ดล.)<input type="number" inputmode="numeric" min="20" max="600" name="${k}_pre"${L} value="${esc(x.pre)}" placeholder="ไม่บังคับ">${fl(f1)}</label>
+      <label>หลังอาหาร 2 ชม. (มก./ดล.)<input type="number" inputmode="numeric" min="20" max="600" name="${k}_post"${L} value="${esc(x.post)}" placeholder="ไม่บังคับ">${fl(f2)}</label></div>
+      ${x.locked ? `<button type="button" class="ghost wide" data-edit="${k}">✏️ แก้ไข</button>` : `<button type="button" class="primary" data-save="${k}">บันทึก${n.replace(/^\S+\s/, "")}</button>`}</div>`;
+  }).join("") + `<p class="hint">เป้าหมาย: ก่อนอาหารไม่เกิน ${S.profile.tPre} • หลังอาหาร 2 ชม. ไม่เกิน ${S.profile.tPost} มก./ดล. (ปรับได้ที่ ข้อมูลคุณแม่)</p>`;
   let h = `<tr><th>วันที่</th><th>ก่อนเช้า</th><th>หลังเช้า</th><th>ก่อนกลางวัน</th><th>หลังกลางวัน</th><th>ก่อนเย็น</th><th>หลังเย็น</th><th>ก่อนนอน</th></tr>`;
   const rec = Object.keys(S.meals).filter(hasRecord).sort().reverse().slice(0, 7);
   if (!rec.length) h += `<tr><td colspan="8">ยังไม่มีบันทึก</td></tr>`;
@@ -220,10 +222,25 @@ function renderFood() {
 }
 function collectFood() {
   const f = $("#foodForm"), o = {}; if (!f.elements.b_food) return false;
-  MEALS.forEach(([k]) => o[k] = { food: f.elements[k + "_food"].value.trim(), pre: f.elements[k + "_pre"].value, post: f.elements[k + "_post"].value });
+  const prev = S.meals[foodDay] || {};
+  MEALS.forEach(([k]) => { o[k] = { food: f.elements[k + "_food"].value.trim(), pre: f.elements[k + "_pre"].value, post: f.elements[k + "_post"].value }; if (prev[k] && prev[k].locked) o[k].locked = true; });
   S.meals[foodDay] = o; save(); return true;
 }
-$("#foodForm").addEventListener("submit", e => { e.preventDefault(); if (collectFood()) { renderFood(); toast("บันทึกแล้ว 💕"); } });
+$("#foodForm").addEventListener("submit", e => e.preventDefault());
+// ปุ่มบันทึก/แก้ไขของแต่ละมื้อ: บันทึกแล้วล็อกช่องไว้ จนกว่าจะกดแก้ไข
+$("#foodForm").addEventListener("click", e => {
+  const sv = e.target.closest("[data-save]"), ed = e.target.closest("[data-edit]");
+  if (sv) {
+    if (!collectFood()) return;
+    const x = S.meals[foodDay][sv.dataset.save];
+    if (!x.food && x.pre === "" && x.post === "") { toast("ยังไม่ได้กรอกข้อมูลมื้อนี้"); return; }
+    x.locked = true; save(); renderFood(); toast("บันทึกแล้ว 💕");
+  }
+  if (ed) {
+    collectFood(); delete S.meals[foodDay][ed.dataset.edit].locked; save(); renderFood();
+    const t = $(`#foodForm [name=${ed.dataset.edit}_food]`); if (t) t.focus();
+  }
+});
 // บันทึกอัตโนมัติทุกครั้งที่พิมพ์ ไม่ต้องรอกดปุ่ม
 $("#foodForm").addEventListener("input", collectFood);
 $("#foodDate").onchange = e => { if (e.target.value) { foodDay = e.target.value; renderFood(); } };
