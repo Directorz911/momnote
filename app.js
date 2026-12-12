@@ -186,7 +186,19 @@ function downloadIcs(a) {
   const x = s => String(s).replace(/([,;\\])/g, "\\$1").replace(/\n/g, "\\n");
   const al = (a.remind.length ? a.remind : [0]).map(m => `BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:${x(a.title)}\r\nTRIGGER:-PT${m}M\r\nEND:VALARM`).join("\r\n");
   const ics = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//MOMNOTE//TH\r\nBEGIN:VEVENT\r\nUID:${a.id}@momnote\r\nDTSTAMP:${f(new Date())}\r\nDTSTART:${f(t)}\r\nDTEND:${f(new Date(+t + 36e5))}\r\nSUMMARY:${x("นัดหมอ: " + a.title)}\r\nDESCRIPTION:${x(a.note || "")}\r\nLOCATION:${x(S.profile.hospital || "")}\r\n${al}\r\nEND:VEVENT\r\nEND:VCALENDAR`;
-  dl(new Blob([ics], { type: "text/calendar" }), "momnote-appointment.ics");
+  deliver(new Blob([ics], { type: "text/calendar" }), "momnote-appointment.ics", "text/calendar");
+}
+// ส่งไฟล์ให้ผู้ใช้: บนมือถือเปิดหน้าต่างแชร์ (แอปบนหน้าจอโฮมของ iPhone ดาวน์โหลดตรง ๆ ไม่ได้) บนคอมพิวเตอร์ดาวน์โหลด
+const isTouch = () => matchMedia("(pointer:coarse)").matches;
+function deliver(blob, name, type) {
+  try {
+    const file = new File([blob], name, { type });
+    if (isTouch() && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: name }).catch(e => { if (e && e.name !== "AbortError") { dl(blob, name); } });
+      return;
+    }
+  } catch (e) { }
+  dl(blob, name);
 }
 function dl(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 
@@ -252,6 +264,7 @@ const PRINT_ROWS = [["b", "มื้อเช้า"], ["l", "มื้อกล
 const beDate = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear() + 543}`;
 function hasRecord(day) { const m = S.meals[day]; return !!m && Object.values(m).some(x => x && (x.food || (x.pre !== "" && x.pre != null) || (x.post !== "" && x.post != null))); }
 function setRange(from, to) { $("#pFrom").value = ymd(from); $("#pTo").value = ymd(to); }
+let lastPages = [];
 function buildPrint() {
   let a = $("#pFrom").value, b = $("#pTo").value;
   if (!a || !b) { toast("เลือกช่วงวันที่ก่อน"); return false; }
@@ -261,6 +274,7 @@ function buildPrint() {
   if ($("#pSkip").checked) days = days.filter(d => hasRecord(ymd(d)));
   if (!days.length) { toast("ช่วงที่เลือกยังไม่มีบันทึก"); return false; }
   const p = S.profile, pages = []; for (let i = 0; i < days.length; i += 7) pages.push(days.slice(i, i + 7));
+  lastPages = pages;
   const v = x => x !== "" && x != null ? esc(x) : "";
   $("#printArea").innerHTML = pages.map((pg, pi) => {
     while (pg.length < 7) pg.push(null); // เติมแถวว่างให้ครบ 7 วันเหมือนแบบฟอร์ม
@@ -280,7 +294,108 @@ $("#pWeek").onclick = () => { const t = new Date(); setRange(addDays(t, -6), t);
 $("#pMonth").onclick = () => { const t = parseYmd(foodDay); setRange(new Date(t.getFullYear(), t.getMonth(), 1), new Date(t.getFullYear(), t.getMonth() + 1, 0)); };
 $("#pAll").onclick = () => { const k = Object.keys(S.meals).filter(hasRecord).sort(); if (!k.length) return toast("ยังไม่มีบันทึก"); setRange(parseYmd(k[0]), parseYmd(k[k.length - 1])); };
 $("#pDay").onclick = () => { const t = parseYmd(foodDay); setRange(t, t); };
-$("#pPrint").onclick = () => { if (buildPrint()) window.print(); };
+$("#pBrowser").onclick = () => { if (buildPrint()) window.print(); };
+
+/* ---- สร้างไฟล์ PDF จริง (วาดแบบฟอร์มลง canvas แล้วฝังเป็นหน้า PDF) ใช้ได้ทั้งมือถือและคอมพิวเตอร์ ---- */
+const PX = 1240 / 210, FONT = '"Sarabun","Thonburi","Leelawadee UI",sans-serif';
+function wrapText(c, text, maxW) {
+  let parts; try { parts = [...new Intl.Segmenter("th", { granularity: "word" }).segment(text)].map(x => x.segment); } catch (e) { parts = Array.from(text); }
+  const lines = []; let cur = "";
+  const push = seg => { if (c.measureText(cur + seg).width <= maxW || !cur) cur += seg; else { lines.push(cur.trim()); cur = seg.trimStart(); } };
+  for (const seg of parts) { if (c.measureText(seg).width > maxW) Array.from(seg).forEach(push); else push(seg); }
+  if (cur.trim()) lines.push(cur.trim());
+  return lines;
+}
+function drawSheet(pg, pi, total) {
+  const cv = document.createElement("canvas"); cv.width = 1240; cv.height = 1754;
+  const c = cv.getContext("2d"), mm = v => v * PX, p = S.profile;
+  c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = "#000"; c.strokeStyle = "#000"; c.textBaseline = "middle";
+  const font = (px, w = 400) => c.font = `${w} ${px}px ${FONT}`;
+  const text = (t, x, y, align = "left") => { c.textAlign = align; c.fillText(t, mm(x), mm(y)); };
+  const box = (x, y, w, h, lw = 1.5) => { c.lineWidth = lw; c.strokeRect(mm(x), mm(y), mm(w), mm(h)); };
+  const line = (x1, y1, x2, y2, lw = 1.5) => { c.lineWidth = lw; c.beginPath(); c.moveTo(mm(x1), mm(y1)); c.lineTo(mm(x2), mm(y2)); c.stroke(); };
+  // หัวกระดาษ
+  font(27, 700); text("ตารางบันทึกค่าน้ำตาลในเลือดและอาหารที่รับประทาน", 73, 15, "center");
+  box(36, 21, 76, 20); font(23);
+  text("ชื่อ-สกุล", 40, 27.5); text("HN", 40, 35.5);
+  c.setLineDash([2, 4]); line(56, 30, 108, 30, 1.2); line(48, 38, 108, 38, 1.2); c.setLineDash([]);
+  text(p.name || "", 58, 27.5); text(p.hn || "", 50, 35.5);
+  box(139, 11, 60, 31);
+  font(23, 700); text("ก่อนอาหาร", 169, 16, "center"); font(23); text("เช้า / กลางวัน / เย็น", 169, 22.5, "center");
+  font(23, 700); text("หลังอาหาร 2 ชั่วโมง", 169, 29, "center"); font(22); text("วันละ ..................ครั้ง มื้อไหนก็ได้", 169, 36, "center");
+  font(22, 700); text(`เป้าหมายควบคุม ก่อนอาหาร ต่ำกว่า ${p.tPre} mg/dl`, 50, 49, "center"); text(`หลังอาหารครบ 2 ชั่วโมง ต่ำกว่า ${p.tPost} mg/dl`, 150, 49, "center");
+  // ตาราง
+  const X = [11, 38, 62, 81, 100, 199], top = 54, hh = 8, rh = 7.6, body = top + hh * 2, bottom = body + rh * 28;
+  box(X[0], top, X[5] - X[0], bottom - top, 2);
+  [1, 2, 4].forEach(i => line(X[i], top, X[i], bottom)); line(X[3], top + hh, X[3], bottom); line(X[2], top + hh, X[4], top + hh); line(X[0], body, X[5], body);
+  font(23); text("ว/ด/ป", (X[0] + X[1]) / 2, top + hh, "center"); text("มื้ออาหาร", (X[1] + X[2]) / 2, top + hh, "center");
+  text("ค่าน้ำตาล", (X[2] + X[4]) / 2, top + hh / 2, "center"); text("ก่อน", (X[2] + X[3]) / 2, top + hh * 1.5, "center"); text("หลัง", (X[3] + X[4]) / 2, top + hh * 1.5, "center");
+  text("บันทึกอาหารที่รับประทาน", (X[4] + X[5]) / 2, top + hh, "center");
+  const has = v => v !== "" && v != null;
+  for (let di = 0; di < 7; di++) {
+    const d = pg[di], m = d ? S.meals[ymd(d)] || {} : {}, y0 = body + di * 4 * rh;
+    if (di) line(X[0], y0, X[5], y0, 2.4);
+    if (d) { font(23); text(beDate(d), (X[0] + X[1]) / 2, y0 + rh * 2, "center"); }
+    PRINT_ROWS.forEach(([k, n], i) => {
+      const y = y0 + i * rh, x = m[k] || {}, cy = y + rh / 2;
+      if (i) line(X[1], y, X[5], y);
+      font(23); text(n, (X[1] + X[2]) / 2, cy, "center");
+      font(26, 600); if (has(x.pre)) text(String(x.pre), (X[2] + X[3]) / 2, cy, "center"); if (has(x.post)) text(String(x.post), (X[3] + X[4]) / 2, cy, "center");
+      if (x.food) {
+        const maxW = mm(X[5] - X[4] - 3); let lines, size, lh;
+        for (size of [20, 17, 15, 13, 11]) { font(size); lh = size * 1.18; lines = wrapText(c, x.food, maxW); if (lines.length * lh <= mm(rh) - 4) break; }
+        const fit = Math.max(1, Math.floor((mm(rh) - 4) / lh)); if (lines.length > fit) { lines = lines.slice(0, fit); lines[fit - 1] = lines[fit - 1].slice(0, -1) + "…"; }
+        c.textAlign = "left"; lines.forEach((t, li) => c.fillText(t, mm(X[4] + 1.5), mm(cy) + (li - (lines.length - 1) / 2) * lh));
+      }
+    });
+  }
+  font(15); c.fillStyle = "#555"; text(`MOMNOTE • หน้า ${pi + 1}/${total}`, X[5], bottom + 4, "right");
+  return cv;
+}
+function makePdf(jpegs) { // jpegs: [{bytes,w,h}] → ไฟล์ PDF หน้า A4
+  const enc = new TextEncoder(), parts = [], offs = []; let len = 0;
+  const add = x => { const b = typeof x === "string" ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const obj = (n, body) => { offs[n] = len; add(`${n} 0 obj\n`); body(); add(`\nendobj\n`); };
+  add("%PDF-1.4\n%âãÏÓ\n");
+  const N = jpegs.length, kids = jpegs.map((_, i) => `${3 + i * 3} 0 R`).join(" ");
+  obj(1, () => add("<< /Type /Catalog /Pages 2 0 R >>"));
+  obj(2, () => add(`<< /Type /Pages /Count ${N} /Kids [${kids}] >>`));
+  jpegs.forEach((j, i) => {
+    const pn = 3 + i * 3, cn = pn + 1, im = pn + 2, cs = "q 595.28 0 0 841.89 0 0 cm /Im0 Do Q";
+    obj(pn, () => add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 ${im} 0 R >> >> /Contents ${cn} 0 R >>`));
+    obj(cn, () => add(`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`));
+    obj(im, () => { add(`<< /Type /XObject /Subtype /Image /Width ${j.w} /Height ${j.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${j.bytes.length} >>\nstream\n`); add(j.bytes); add("\nendstream"); });
+  });
+  const xref = len, total = 3 + N * 3;
+  add(`xref\n0 ${total}\n0000000000 65535 f \n`); for (let n = 1; n < total; n++) add(String(offs[n]).padStart(10, "0") + " 00000 n \n");
+  add(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: "application/pdf" });
+}
+let pdfBlob = null, pdfName = "";
+async function exportPdf() {
+  if (!buildPrint()) return;
+  const btn = $("#pPrint"), old = btn.textContent; btn.disabled = true; btn.textContent = "กำลังสร้างไฟล์…";
+  try {
+    try { await Promise.race([Promise.all([document.fonts.load(`400 20px "Sarabun"`, "ก"), document.fonts.load(`600 20px "Sarabun"`, "ก")]), new Promise(r => setTimeout(r, 2500))]); } catch (e) { }
+    const jpegs = [], imgs = [];
+    lastPages.forEach((pg, i) => {
+      const cv = drawSheet(pg, i, lastPages.length), url = cv.toDataURL("image/jpeg", 0.9), bin = atob(url.split(",")[1]), bytes = new Uint8Array(bin.length);
+      for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+      jpegs.push({ bytes, w: cv.width, h: cv.height }); imgs.push(url);
+    });
+    pdfBlob = makePdf(jpegs);
+    const a = $("#pFrom").value, b = $("#pTo").value;
+    pdfName = `MOMNOTE-น้ำตาล-${a}${a !== b ? "_ถึง_" + b : ""}.pdf`;
+    $("#pdfPages").innerHTML = imgs.map((u, i) => `<img src="${u}" alt="แบบฟอร์มหน้า ${i + 1}">`).join("");
+    $("#pdfSend").textContent = isTouch() ? "แชร์ / พิมพ์ / บันทึก PDF" : "ดาวน์โหลด PDF";
+    $("#pdfInfo").textContent = `${lastPages.length} หน้า`;
+    $("#pdfView").hidden = false; $("#pdfView").scrollTop = 0;
+  } catch (e) { toast("สร้างไฟล์ไม่สำเร็จ ลองใหม่อีกครั้ง"); }
+  btn.disabled = false; btn.textContent = old;
+}
+$("#pPrint").onclick = exportPdf;
+$("#pdfSend").onclick = () => { if (pdfBlob) deliver(pdfBlob, pdfName, "application/pdf"); };
+$("#pdfClose").onclick = () => { $("#pdfView").hidden = true; $("#pdfPages").innerHTML = ""; };
 setRange(addDays(new Date(), -6), new Date());
 
 /* ---------- มดลูก ---------- */
@@ -425,7 +540,7 @@ function tick() {
 }
 
 /* ---------- สำรองข้อมูล ---------- */
-$("#exportBtn").onclick = () => dl(new Blob([JSON.stringify(S, null, 2)], { type: "application/json" }), `momnote-backup-${ymd(new Date())}.json`);
+$("#exportBtn").onclick = () => deliver(new Blob([JSON.stringify(S, null, 2)], { type: "application/json" }), `momnote-backup-${ymd(new Date())}.json`, "application/json");
 $("#importFile").onchange = async e => {
   const file = e.target.files[0]; if (!file) return;
   try {

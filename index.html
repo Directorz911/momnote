@@ -73,7 +73,7 @@
     <div class="card scroll"><table class="tbl" id="foodHist"></table></div>
     <div class="card" id="printCard">
       <h3>🖨️ พิมพ์แบบฟอร์มส่งคุณหมอ</h3>
-      <p class="hint">ออกเป็นตารางบันทึกค่าน้ำตาลและอาหาร หน้าละ 7 วัน (A4) เลือกพิมพ์หรือบันทึกเป็น PDF ได้</p>
+      <p class="hint">ออกเป็นตารางบันทึกค่าน้ำตาลและอาหาร หน้าละ 7 วัน (A4) กดส่งออกแล้วจะเห็นตัวอย่าง จากนั้นแชร์ พิมพ์ หรือบันทึกเป็นไฟล์ PDF ได้</p>
       <div class="row">
         <button type="button" class="ghost small" id="pWeek">7 วันล่าสุด</button>
         <button type="button" class="ghost small" id="pAll">ทั้งหมด</button>
@@ -85,7 +85,8 @@
         <label>ถึงวันที่<input type="date" id="pTo"></label>
       </div>
       <label class="chk"><input type="checkbox" id="pSkip" checked>เรียงต่อกันเฉพาะวันที่มีบันทึก (ไม่เว้นวันว่าง)</label>
-      <button type="button" class="primary" id="pPrint">พิมพ์ / บันทึกเป็น PDF</button>
+      <button type="button" class="primary" id="pPrint">ส่งออกแบบฟอร์ม (PDF)</button>
+      <button type="button" class="ghost wide" id="pBrowser">พิมพ์จากเบราว์เซอร์ (สำหรับคอมพิวเตอร์)</button>
     </div>
   </section>
 
@@ -184,6 +185,10 @@
     <p id="alarmBody"></p>
     <button class="primary" id="alarmOk">รับทราบ</button>
   </div>
+</div>
+<div class="pdfview" id="pdfView" hidden role="dialog" aria-modal="true" aria-label="ตัวอย่างแบบฟอร์ม">
+  <div class="pdfbar"><button type="button" class="ghost small" id="pdfClose">ปิด</button><span id="pdfInfo"></span><button type="button" class="primary" id="pdfSend">แชร์ / พิมพ์ / บันทึก PDF</button></div>
+  <div class="pdfpages" id="pdfPages"></div>
 </div>
 <div class="toast" id="toast" hidden></div>
 

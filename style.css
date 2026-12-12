@@ -172,3 +172,13 @@ nav.bottom button.on{color:var(--pink);background:var(--pink-soft);font-weight:6
 .meal.locked input,.meal.locked textarea{background:#e9e5e2;border-color:#ddd6d2;color:#6f6565;-webkit-text-fill-color:#6f6565;opacity:1;resize:none}
 .meal.locked .ghost{background:#fff;border:1.5px solid var(--line)}
 .meal button.primary{margin-top:10px}
+
+/* ตัวอย่างแบบฟอร์ม PDF */
+.pdfview{position:fixed;inset:0;z-index:25;background:#5b4f4f;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.pdfview[hidden]{display:none}
+.pdfbar{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:10px;background:#fff;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+.pdfbar span{color:var(--mute);font-size:.85rem;white-space:nowrap}
+.pdfbar .primary{margin:0;flex:1;width:auto;padding:10px 12px;font-size:.95rem}
+.pdfpages{padding:14px;max-width:820px;margin:0 auto}
+.pdfpages img{display:block;width:100%;height:auto;background:#fff;margin:0 0 14px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+@media print{.pdfview{display:none!important}}
