@@ -280,7 +280,7 @@ function buildPrint() {
     while (pg.length < 7) pg.push(null); // เติมแถวว่างให้ครบ 7 วันเหมือนแบบฟอร์ม
     return `<div class="sheet"><div class="phead"><div class="ptitle">ตารางบันทึกค่าน้ำตาลในเลือดและอาหารที่รับประทาน
         <div class="pbox pname">ชื่อ-สกุล <u>${esc(p.name) || "&nbsp;"}</u><br>HN <u>${esc(p.hn) || "&nbsp;"}</u></div></div>
-      <div class="pbox pinfo"><b>ก่อนอาหาร</b><br>เช้า / กลางวัน / เย็น<br><b>หลังอาหาร 2 ชั่วโมง</b><br>วันละ ..................ครั้ง มื้อไหนก็ได้</div></div>
+      <div class="pbox pinfo"><b>ก่อนอาหาร</b><br>เช้า / กลางวัน / เย็น<br><b>หลังอาหาร 2 ชั่วโมง</b><br>วันละ 1 ครั้ง มื้อไหนก็ได้</div></div>
       <div class="ptarget"><b>เป้าหมายควบคุม ก่อนอาหาร ต่ำกว่า ${esc(p.tPre)} mg/dl</b><b>หลังอาหารครบ 2 ชั่วโมง ต่ำกว่า ${esc(p.tPost)} mg/dl</b></div>
       <table class="ptbl"><colgroup><col style="width:27mm"><col style="width:24mm"><col style="width:19mm"><col style="width:19mm"><col></colgroup><thead><tr><th rowspan="2" class="c1">ว/ด/ป</th><th rowspan="2" class="c2">มื้ออาหาร</th><th colspan="2">ค่าน้ำตาล</th><th rowspan="2">บันทึกอาหารที่รับประทาน</th></tr><tr><th class="c3">ก่อน</th><th class="c3">หลัง</th></tr></thead><tbody>
       ${pg.map(d => { const m = d ? S.meals[ymd(d)] || {} : {};
@@ -322,7 +322,7 @@ function drawSheet(pg, pi, total) {
   text(p.name || "", 58, 27.5); text(p.hn || "", 50, 35.5);
   box(139, 11, 60, 31);
   font(23, 700); text("ก่อนอาหาร", 169, 16, "center"); font(23); text("เช้า / กลางวัน / เย็น", 169, 22.5, "center");
-  font(23, 700); text("หลังอาหาร 2 ชั่วโมง", 169, 29, "center"); font(22); text("วันละ ..................ครั้ง มื้อไหนก็ได้", 169, 36, "center");
+  font(23, 700); text("หลังอาหาร 2 ชั่วโมง", 169, 29, "center"); font(22); text("วันละ 1 ครั้ง มื้อไหนก็ได้", 169, 36, "center");
   font(22, 700); text(`เป้าหมายควบคุม ก่อนอาหาร ต่ำกว่า ${p.tPre} mg/dl`, 50, 49, "center"); text(`หลังอาหารครบ 2 ชั่วโมง ต่ำกว่า ${p.tPost} mg/dl`, 150, 49, "center");
   // ตาราง
   const X = [11, 38, 62, 81, 100, 199], top = 54, hh = 8, rh = 7.6, body = top + hh * 2, bottom = body + rh * 28;
