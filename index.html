@@ -157,6 +157,13 @@
         <p id="notifState" class="hint"></p>
         <button class="primary" id="notifAsk">เปิดการแจ้งเตือนขึ้นจอ</button>
         <button class="ghost wide" id="notifTest">ทดสอบเสียง + สั่น + แจ้งเตือน</button>
+        <div id="pushBox" hidden>
+          <h3>แจ้งเตือนแม้ปิดแอป</h3>
+          <p id="pushState" class="hint"></p>
+          <button class="primary" id="pushAsk" type="button">เปิดแจ้งเตือนแม้ปิดแอป</button>
+          <button class="ghost wide" id="pushTest" type="button">ทดสอบส่งแจ้งเตือนตอนปิดแอป</button>
+          <p class="hint">เซิร์ฟเวอร์รู้เพียง “เวลาที่ต้องปลุกเครื่องนี้” ไม่มีชื่อ HN รายละเอียดนัด หรือค่าน้ำตาล</p>
+        </div>
         <p class="hint">การแจ้งเตือนจะทำงานเมื่อเปิดแอปค้างไว้หรือเปิดอยู่เบื้องหลัง บน iPhone ต้องกด “เพิ่มไปยังหน้าจอโฮม” ก่อน และ iPhone ไม่รองรับการสั่นจากเว็บ เพื่อความชัวร์ กด “เพิ่มลงปฏิทินมือถือ” ที่นัดหมายแต่ละรายการได้</p>
       </div>
       <div class="card">
@@ -190,10 +197,21 @@
   <div class="pdfbar"><button type="button" class="ghost small" id="pdfClose">ปิด</button><span id="pdfInfo"></span><button type="button" class="primary" id="pdfSend">แชร์ / พิมพ์ / บันทึก PDF</button></div>
   <div class="pdfpages" id="pdfPages"></div>
 </div>
+<div class="modal" id="calAsk" hidden role="dialog" aria-modal="true" aria-labelledby="calAskTitle">
+  <div class="modalbox">
+    <div style="font-size:3rem">📅</div>
+    <h3 id="calAskTitle">เพิ่มลงปฏิทินมือถือด้วยไหม?</h3>
+    <p id="calAskText"></p>
+    <p class="hint">ปฏิทินของเครื่องจะเตือนให้อีกชั้น แม้ไม่ได้เปิด MOMNOTE</p>
+    <button class="primary" id="calAskYes" type="button">เพิ่มลงปฏิทิน</button>
+    <button class="ghost wide" id="calAskNo" type="button">ไม่ต้อง</button>
+  </div>
+</div>
 <div class="toast" id="toast" hidden></div>
 
 <div id="printArea"></div>
 
+<script src="push-config.js"></script>
 <script src="data.js"></script>
 <script src="app.js"></script>
 </body>

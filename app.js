@@ -25,6 +25,8 @@ function load() {
 /* เก็บข้อมูล 2 ที่: localStorage และ IndexedDB (สำเนาสำรอง กู้คืนอัตโนมัติถ้าที่แรกหาย) */
 let idbReady = false, lsWarned = false;
 function idbOpen() { return new Promise((res, rej) => { const r = indexedDB.open("momnote", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function idbPutKey(k, v) { try { const db = await idbOpen(); db.transaction("kv", "readwrite").objectStore("kv").put(v, k); } catch (e) { } }
+async function idbGetKey(k) { try { const db = await idbOpen(); return await new Promise(res => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch (e) { return null; } }
 async function idbSet(v) { try { const db = await idbOpen(); db.transaction("kv", "readwrite").objectStore("kv").put(v, "state"); } catch (e) { } }
 async function idbGet() { try { const db = await idbOpen(); return await new Promise(res => { const q = db.transaction("kv").objectStore("kv").get("state"); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch (e) { return null; } }
 function save() {
@@ -32,6 +34,7 @@ function save() {
   const j = JSON.stringify(S);
   try { localStorage.setItem(KEY, j); } catch (e) { if (!lsWarned) { lsWarned = true; toast("เบราว์เซอร์นี้ไม่ให้เก็บข้อมูลถาวร (อาจเป็นโหมดส่วนตัว)"); } }
   if (idbReady) idbSet(j);
+  if (typeof syncPush === "function") syncPush();
 }
 async function restoreCheck() {
   let hadLocal = false; try { hadLocal = !!localStorage.getItem(KEY); } catch (e) { }
@@ -175,12 +178,16 @@ $("#apptForm").addEventListener("submit", e => {
   e.preventDefault(); const f = e.target;
   S.appts.push({ id: uid(), title: f.elements.title.value.trim(), date: f.date.value, time: f.time.value, note: f.note.value.trim(), remind: $$("input[name=r]:checked", f).map(x => +x.value), fired: {} });
   save(); f.elements.title.value = ""; f.note.value = ""; renderAppt(); toast("บันทึกนัดหมายแล้ว 📅"); askNotif(true);
+  calAskAppt = S.appts[S.appts.length - 1]; $("#calAskText").textContent = `${calAskAppt.title} • ${thDate(apptTime(calAskAppt))} เวลา ${calAskAppt.time} น.`; $("#calAsk").hidden = false;
 });
 $("#apptList").addEventListener("click", e => {
   const d = e.target.closest("[data-del]"), i = e.target.closest("[data-ics]");
   if (d && confirm("ลบนัดหมายนี้?")) { S.appts = S.appts.filter(a => a.id !== d.dataset.del); save(); renderAppt(); }
   if (i) downloadIcs(S.appts.find(a => a.id === i.dataset.ics));
 });
+let calAskAppt = null;
+$("#calAskYes").onclick = () => { $("#calAsk").hidden = true; if (calAskAppt) downloadIcs(calAskAppt); };
+$("#calAskNo").onclick = () => { $("#calAsk").hidden = true; };
 function downloadIcs(a) {
   const t = apptTime(a), f = d => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
   const x = s => String(s).replace(/([,;\\])/g, "\\$1").replace(/\n/g, "\\n");
@@ -513,10 +520,62 @@ function askNotif(quiet) {
 function renderSet() {
   const st = !("Notification" in window) ? "เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนขึ้นจอ (ยังมีเสียงและหน้าต่างเตือนในแอป)" : { granted: "✅ เปิดการแจ้งเตือนขึ้นจอแล้ว", denied: "⛔ การแจ้งเตือนถูกบล็อก ต้องเปิดในการตั้งค่าเบราว์เซอร์", default: "ยังไม่ได้เปิดการแจ้งเตือนขึ้นจอ" }[Notification.permission];
   const sv = $("#saveState"); if (sv) sv.textContent = S.savedAt ? "บันทึกล่าสุด: " + thDate(new Date(S.savedAt), { day: "numeric", month: "short" }) + " " + thTime(new Date(S.savedAt)) + " น. • ข้อมูลบันทึกอัตโนมัติทุกครั้งที่กรอก" : "ยังไม่มีข้อมูลที่บันทึก";
+  $("#pushBox").hidden = !(typeof PUSH_URL === "string" && PUSH_URL);
+  $("#pushState").textContent = S.pushEnabled ? "✅ เปิดอยู่: เตือนนัดหมอและสัปดาห์ใหม่ได้แม้ปิดแอป" : "ยังไม่ได้เปิด";
   $("#notifState").textContent = st + (navigator.vibrate ? "" : " • อุปกรณ์นี้ไม่รองรับการสั่นจากเว็บ");
 }
 $("#notifAsk").onclick = () => askNotif(false);
+$("#pushAsk").onclick = enablePush; $("#pushTest").onclick = testPush;
 $("#notifTest").onclick = () => alarm("ทดสอบการแจ้งเตือน", "เสียง สั่น และแจ้งเตือนขึ้นจอทำงานแบบนี้ค่ะ", "test");
+
+/* ---------- แจ้งเตือนแม้ปิดแอป (Web Push) ---------- */
+const pushOn = () => typeof PUSH_URL === "string" && !!PUSH_URL && "serviceWorker" in navigator && "PushManager" in window;
+const b64ToU8 = s => { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+async function getSub(create) {
+  const reg = await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
+  if (!sub && create) { const { publicKey } = await (await fetch(PUSH_URL + "/key")).json(); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(publicKey) }); }
+  return sub;
+}
+function pushTimes() { // เวลาที่ต้องปลุก: เตือนนัดหมอ + ขึ้นสัปดาห์ใหม่ (09:00)
+  const now = Date.now(), set = new Set();
+  for (const a of S.appts) { const t = +apptTime(a); for (const m of a.remind) { const due = t - m * 6e4; if (due > now && !(a.fired && a.fired[m])) set.add(due); } }
+  if (S.profile.lmp) { const lmp = parseYmd(S.profile.lmp); for (let w = 1; w <= 40; w++) { const d = addDays(lmp, 7 * w); d.setHours(9, 0, 0, 0); if (+d > now) set.add(+d); } }
+  return [...set].sort((x, y) => x - y).slice(0, 300);
+}
+let syncTimer;
+function syncPush(force) {
+  if (!pushOn() || !S.pushEnabled) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(async () => {
+    try {
+      const times = pushTimes(), sig = JSON.stringify(times); let last = ""; try { last = localStorage.getItem(KEY + ".pushsig") || ""; } catch (e) { }
+      if (!force && sig === last) return;
+      const sub = await getSub(false); if (!sub) return;
+      const r = await fetch(PUSH_URL + "/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sub: { endpoint: sub.endpoint }, times }) });
+      if (r.ok) try { localStorage.setItem(KEY + ".pushsig", sig); } catch (e) { }
+    } catch (e) { }
+  }, force ? 0 : 1500);
+}
+async function enablePush() {
+  if (!pushOn()) { toast("อุปกรณ์นี้ยังไม่รองรับ (iPhone ต้องเปิดจากไอคอนบนหน้าจอโฮม)"); return; }
+  try {
+    const perm = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+    if (perm !== "granted") { toast("ต้องอนุญาตการแจ้งเตือนก่อน"); renderSet(); return; }
+    await getSub(true); S.pushEnabled = true; save(); syncPush(true); renderSet(); toast("เปิดแจ้งเตือนแม้ปิดแอปแล้ว 🔔");
+  } catch (e) { toast("เปิดไม่สำเร็จ ลองใหม่อีกครั้ง"); }
+}
+async function testPush() {
+  try { const sub = await getSub(false); if (!sub) return toast("ยังไม่ได้เปิดแจ้งเตือนแม้ปิดแอป");
+    const r = await fetch(PUSH_URL + "/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sub: { endpoint: sub.endpoint } }) });
+    toast(r.ok ? "ส่งแล้ว ปิดแอปรอดูได้เลย (ภายในไม่กี่วินาที)" : "ส่งไม่สำเร็จ");
+  } catch (e) { toast("ส่งไม่สำเร็จ"); }
+}
+// รายการที่ service worker แจ้งไปแล้วตอนปิดแอป → ไม่ต้องเด้งซ้ำตอนเปิดแอป
+async function applyPushFired() {
+  const list = await idbGetKey("pushFired"); if (!Array.isArray(list) || !list.length) return;
+  let ch = false; for (const a of S.appts) for (const m of a.remind) if (list.includes(a.id + ":" + m)) { a.fired = a.fired || {}; if (!a.fired[m]) { a.fired[m] = 1; ch = true; } }
+  await idbPutKey("pushFired", []); if (ch) save();
+}
 
 function tick() {
   const now = Date.now(); let changed = false;
@@ -557,11 +616,11 @@ function render() {
   $("#todayText").textContent = thDate(new Date(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   renderHome(); renderAppt(); renderFood(); renderUterus(); renderBaby(); renderEx(); renderSet();
 }
-fillProfile(); render(); tick(); restoreCheck();
+fillProfile(); render(); restoreCheck().then(applyPushFired).then(() => { tick(); syncPush(); });
 // บันทึกซ้ำอีกครั้งตอนสลับ/ปิดแอป กันข้อมูลที่กำลังพิมพ์ค้างหาย
 const flush = () => { if (!$("#p-food").hidden) collectFood(); else save(); };
 window.addEventListener("pagehide", flush);
 document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 setInterval(tick, 20000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { renderHome(); tick(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) applyPushFired().then(() => { renderHome(); tick(); }); });
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => { });
