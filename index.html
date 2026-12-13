@@ -166,6 +166,22 @@
         </div>
         <p class="hint">การแจ้งเตือนจะทำงานเมื่อเปิดแอปค้างไว้หรือเปิดอยู่เบื้องหลัง บน iPhone ต้องกด “เพิ่มไปยังหน้าจอโฮม” ก่อน และ iPhone ไม่รองรับการสั่นจากเว็บ เพื่อความชัวร์ กด “เพิ่มลงปฏิทินมือถือ” ที่นัดหมายแต่ละรายการได้</p>
       </div>
+      <div class="card" id="bkCard" hidden>
+        <h3>☁️ สำรองออนไลน์อัตโนมัติ</h3>
+        <p class="hint" id="bkState"></p>
+        <button class="primary" id="bkEnable" type="button">เปิดสำรองออนไลน์อัตโนมัติ</button>
+        <div id="bkOnBox" hidden>
+          <p class="hint">รหัสกู้คืนของคุณ (เก็บไว้ให้ดี ถ้าเครื่องหายต้องใช้รหัสนี้กู้ข้อมูล)</p>
+          <div class="bkcode" id="bkCode"></div>
+          <button class="ghost wide" id="bkCopy" type="button">คัดลอกรหัสกู้คืน</button>
+          <button class="ghost wide" id="bkNow" type="button">สำรองเดี๋ยวนี้</button>
+        </div>
+        <p class="hint">ข้อมูลถูกเข้ารหัสในเครื่องก่อนส่ง ผู้ที่ไม่มีรหัสกู้คืนอ่านไม่ได้ ระบบเก็บชุดล่าสุดและสำเนารายวันย้อนหลัง 45 วัน</p>
+        <h3>กู้คืนจากสำรองออนไลน์</h3>
+        <label>รหัสกู้คืน<input id="bkCodeIn" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>
+        <label>เลือกวันที่ (ไม่บังคับ เว้นว่าง = ชุดล่าสุด)<input type="date" id="bkDateIn"></label>
+        <button class="ghost wide" id="bkRestoreBtn" type="button">กู้คืนข้อมูล</button>
+      </div>
       <div class="card">
         <h3>สำรองข้อมูล</h3>
         <p class="hint">ข้อมูลทั้งหมดเก็บอยู่ในเครื่องนี้เท่านั้น ไม่ได้ส่งขึ้นอินเทอร์เน็ต</p>

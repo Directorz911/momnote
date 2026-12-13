@@ -35,6 +35,7 @@ function save() {
   try { localStorage.setItem(KEY, j); } catch (e) { if (!lsWarned) { lsWarned = true; toast("เบราว์เซอร์นี้ไม่ให้เก็บข้อมูลถาวร (อาจเป็นโหมดส่วนตัว)"); } }
   if (idbReady) idbSet(j);
   if (typeof syncPush === "function") syncPush();
+  if (typeof scheduleBackup === "function") scheduleBackup();
 }
 async function restoreCheck() {
   let hadLocal = false; try { hadLocal = !!localStorage.getItem(KEY); } catch (e) { }
@@ -520,13 +521,86 @@ function askNotif(quiet) {
 function renderSet() {
   const st = !("Notification" in window) ? "เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือนขึ้นจอ (ยังมีเสียงและหน้าต่างเตือนในแอป)" : { granted: "✅ เปิดการแจ้งเตือนขึ้นจอแล้ว", denied: "⛔ การแจ้งเตือนถูกบล็อก ต้องเปิดในการตั้งค่าเบราว์เซอร์", default: "ยังไม่ได้เปิดการแจ้งเตือนขึ้นจอ" }[Notification.permission];
   const sv = $("#saveState"); if (sv) sv.textContent = S.savedAt ? "บันทึกล่าสุด: " + thDate(new Date(S.savedAt), { day: "numeric", month: "short" }) + " " + thTime(new Date(S.savedAt)) + " น. • ข้อมูลบันทึกอัตโนมัติทุกครั้งที่กรอก" : "ยังไม่มีข้อมูลที่บันทึก";
+  $("#bkCard").hidden = !bkOn(); $("#bkOnBox").hidden = !S.backupCode; $("#bkEnable").hidden = !!S.backupCode;
+  $("#bkCode").textContent = S.backupCode ? bkFmt(S.backupCode) : "";
+  const at = +lsGet(".bkAt"); $("#bkState").textContent = !S.backupCode ? "ยังไม่ได้เปิด" : at ? "✅ สำรองออนไลน์ล่าสุด: " + thDate(new Date(at), { day: "numeric", month: "short" }) + " " + thTime(new Date(at)) + " น." : "เปิดแล้ว รอสำรองครั้งแรก";
   $("#pushBox").hidden = !(typeof PUSH_URL === "string" && PUSH_URL);
   $("#pushState").textContent = S.pushEnabled ? "✅ เปิดอยู่: เตือนนัดหมอและสัปดาห์ใหม่ได้แม้ปิดแอป" : "ยังไม่ได้เปิด";
   $("#notifState").textContent = st + (navigator.vibrate ? "" : " • อุปกรณ์นี้ไม่รองรับการสั่นจากเว็บ");
 }
 $("#notifAsk").onclick = () => askNotif(false);
 $("#pushAsk").onclick = enablePush; $("#pushTest").onclick = testPush;
+$("#bkEnable").onclick = bkEnable; $("#bkRestoreBtn").onclick = bkRestore;
+$("#bkNow").onclick = async () => toast(!bkCount() ? "ยังไม่มีข้อมูลให้สำรอง" : await bkUpload(true) ? "สำรองออนไลน์แล้ว ☁️" : "สำรองไม่สำเร็จ ตรวจอินเทอร์เน็ต");
+$("#bkCopy").onclick = async () => { const c = bkFmt(S.backupCode); try { await navigator.clipboard.writeText(c); toast("คัดลอกรหัสกู้คืนแล้ว"); } catch (e) { if (navigator.share) navigator.share({ text: "รหัสกู้คืน MOMNOTE: " + c }).catch(() => { }); else toast(c); } };
 $("#notifTest").onclick = () => alarm("ทดสอบการแจ้งเตือน", "เสียง สั่น และแจ้งเตือนขึ้นจอทำงานแบบนี้ค่ะ", "test");
+
+/* ---------- สำรองออนไลน์อัตโนมัติ: เข้ารหัสในเครื่องก่อนส่ง เซิร์ฟเวอร์อ่านไม่ได้ ---------- */
+const BK_ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const bkOn = () => typeof PUSH_URL === "string" && !!PUSH_URL && !!(window.crypto && crypto.subtle);
+const bkNorm = c => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const bkFmt = c => bkNorm(c).replace(/(.{5})(?=.)/g, "$1-");
+const bkNewCode = () => [...crypto.getRandomValues(new Uint8Array(20))].map(x => BK_ALPHA[x % 32]).join("");
+const hexOf = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+async function bkKeys(code) {
+  const e = new TextEncoder(), c = bkNorm(code);
+  const id = hexOf(await crypto.subtle.digest("SHA-256", e.encode("momnote-id:" + c)));
+  const base = await crypto.subtle.importKey("raw", e.encode(c), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: e.encode("momnote-backup-v1"), iterations: 100000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  return { id, key };
+}
+const u8ToB64 = u => { let t = ""; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(t); };
+async function bkEncrypt(code, text) {
+  const { id, key } = await bkKeys(code), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(text)));
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return { id, body: u8ToB64(out) };
+}
+async function bkDecrypt(code, b64) {
+  const { key } = await bkKeys(code), raw = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.subarray(0, 12) }, key, raw.subarray(12)));
+}
+const bkCount = () => Object.keys(S.meals).filter(hasRecord).length + S.appts.length + S.uterus.length + (S.profile.name || S.profile.lmp ? 1 : 0);
+const bkSig = () => { const j = JSON.stringify({ ...S, savedAt: 0 }); let h = 5381; for (let i = 0; i < j.length; i++) h = ((h << 5) + h + j.charCodeAt(i)) | 0; return h + ":" + j.length; };
+const lsGet = k => { try { return localStorage.getItem(KEY + k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(KEY + k, v); } catch (e) { } };
+let bkTimer, bkBusy = false;
+async function bkUpload(force) {
+  if (!bkOn() || !S.backupCode || bkBusy) return false;
+  if (!bkCount()) return false; // ไม่ส่งข้อมูลว่างไปทับสำรองที่มีอยู่
+  const sig = bkSig(); if (!force && sig === lsGet(".bkSig")) return true;
+  bkBusy = true;
+  try {
+    const { id, body } = await bkEncrypt(S.backupCode, JSON.stringify(S));
+    const r = await fetch(PUSH_URL + "/backup/" + id, { method: "POST", headers: { "Content-Type": "text/plain" }, body, keepalive: body.length < 60000 });
+    if (r.ok) { lsSet(".bkSig", sig); lsSet(".bkAt", String(Date.now())); renderSet(); return true; }
+  } catch (e) { } finally { bkBusy = false; }
+  return false;
+}
+function scheduleBackup() { // อัปโหลดเองหลังหยุดแก้ไข 20 วินาที และไม่ถี่กว่า 5 นาทีครั้ง
+  if (!bkOn() || !S.backupCode) return; clearTimeout(bkTimer);
+  bkTimer = setTimeout(() => bkUpload(false), Math.max(20000, 5 * 60000 - (Date.now() - (+lsGet(".bkAt") || 0))));
+}
+async function bkEnable() {
+  if (!bkOn()) return toast("อุปกรณ์นี้ยังไม่รองรับ");
+  if (!S.backupCode) { S.backupCode = bkNewCode(); save(); }
+  renderSet();
+  toast(bkCount() ? (await bkUpload(true) ? "เปิดสำรองออนไลน์แล้ว ☁️ อย่าลืมเก็บรหัสกู้คืน" : "เปิดแล้ว แต่ส่งครั้งแรกไม่สำเร็จ จะลองใหม่อัตโนมัติ") : "เปิดแล้ว จะเริ่มสำรองเมื่อมีข้อมูล");
+}
+async function bkRestore() {
+  const code = bkNorm($("#bkCodeIn").value), date = $("#bkDateIn").value;
+  if (code.length !== 20) return toast("รหัสกู้คืนต้องมี 20 ตัวอักษร");
+  const btn = $("#bkRestoreBtn"); btn.disabled = true;
+  try {
+    const { id } = await bkKeys(code), r = await fetch(PUSH_URL + "/backup/" + id + (date ? "?date=" + date : ""), { cache: "no-store" });
+    if (r.status === 404) { toast(date ? "ไม่พบข้อมูลสำรองของวันที่เลือก" : "ไม่พบข้อมูลสำรองของรหัสนี้"); return; }
+    if (!r.ok) throw 0;
+    const d = JSON.parse(await bkDecrypt(code, await r.text())); if (!d || typeof d !== "object" || !d.profile) throw 0;
+    const days = Object.keys(d.meals || {}).length, when = d.savedAt ? thDate(new Date(d.savedAt)) + " " + thTime(new Date(d.savedAt)) + " น." : "-";
+    if (!confirm(`พบข้อมูลสำรอง (บันทึกเมื่อ ${when})\nบันทึกอาหาร/น้ำตาล ${days} วัน • นัดหมอ ${(d.appts || []).length} รายการ\n\nแทนที่ข้อมูลในเครื่องนี้ด้วยข้อมูลสำรอง?`)) return;
+    S = { ...DEFAULT, ...d, profile: { ...DEFAULT.profile, ...d.profile }, backupCode: code }; save(); lsSet(".bkSig", bkSig());
+    $("#bkCodeIn").value = ""; fillProfile(); render(); toast("กู้คืนข้อมูลแล้ว 💕");
+  } catch (e) { toast("กู้คืนไม่สำเร็จ ตรวจรหัสและอินเทอร์เน็ตอีกครั้ง"); } finally { btn.disabled = false; }
+}
 
 /* ---------- แจ้งเตือนแม้ปิดแอป (Web Push) ---------- */
 const pushOn = () => typeof PUSH_URL === "string" && !!PUSH_URL && "serviceWorker" in navigator && "PushManager" in window;
@@ -618,7 +692,7 @@ function render() {
 }
 fillProfile(); render(); restoreCheck().then(applyPushFired).then(() => { tick(); syncPush(); });
 // บันทึกซ้ำอีกครั้งตอนสลับ/ปิดแอป กันข้อมูลที่กำลังพิมพ์ค้างหาย
-const flush = () => { if (!$("#p-food").hidden) collectFood(); else save(); };
+const flush = () => { if (!$("#p-food").hidden) collectFood(); else save(); if (S.backupCode && Date.now() - (+lsGet(".bkAt") || 0) > 60000) bkUpload(false); };
 window.addEventListener("pagehide", flush);
 document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
 setInterval(tick, 20000);

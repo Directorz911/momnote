@@ -1,6 +1,7 @@
 /* MOMNOTE push server (Cloudflare Worker)
    เก็บเฉพาะ "ที่อยู่สำหรับส่ง push ของเครื่อง" และ "เวลาที่ต้องปลุก" เท่านั้น
    ไม่เก็บชื่อ, HN, รายละเอียดนัด หรือค่าน้ำตาล — ข้อความแจ้งเตือนถูกสร้างในเครื่องผู้ใช้เอง
+   สำรองออนไลน์: เก็บเฉพาะข้อมูลที่เข้ารหัสมาจากเครื่องแล้ว (อ่านไม่ได้ถ้าไม่มีรหัสกู้คืน) ล่าสุด 1 ชุด + สำเนารายวันย้อนหลัง 45 วัน
    ต้องผูก KV namespace ชื่อตัวแปร KV และตั้ง Cron Trigger: * * * * * */
 const ALLOWED_ORIGIN = "https://directorz911.github.io";
 const SUBJECT = "https://directorz911.github.io/momnote/";
@@ -37,6 +38,21 @@ export default {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     try {
+      const m = url.pathname.match(/^\/backup\/([0-9a-f]{64})$/);
+      if (m && req.method === "GET") {
+        const d = url.searchParams.get("date") || "";
+        const val = await env.KV.get("b:" + m[1] + (/^\d{4}-\d{2}-\d{2}$/.test(d) ? ":" + d : ""));
+        return val ? new Response(val, { headers: cors }) : json({ error: "none" }, 404);
+      }
+      if (m && req.method === "POST") {
+        if (req.headers.get("Origin") !== ALLOWED_ORIGIN) return json({ error: "origin" }, 403);
+        const body = await req.text();
+        if (!body || body.length > 600000 || !/^[A-Za-z0-9+\/=]+$/.test(body)) return json({ error: "body" }, 400);
+        const day = new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
+        await env.KV.put("b:" + m[1], body);
+        await env.KV.put("b:" + m[1] + ":" + day, body, { expirationTtl: 45 * 86400 });
+        return json({ ok: true, day });
+      }
       if (req.method === "GET" && url.pathname === "/key") return json({ publicKey: (await vapid(env)).publicKey });
       if (req.method === "POST" && (url.pathname === "/sync" || url.pathname === "/test")) {
         if (req.headers.get("Origin") !== ALLOWED_ORIGIN) return json({ error: "origin" }, 403);
