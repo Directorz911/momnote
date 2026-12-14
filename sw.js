@@ -1,4 +1,4 @@
-const CACHE = "momnote-v13";
+const CACHE = "momnote-v14";
 const FILES = ["./", "index.html", "data.js", "push-config.js", "app.js", "style.css", "icon.svg", "icon-180.png", "icon-192.png", "icon-512.png", "manifest.webmanifest"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -57,4 +57,10 @@ async function pushMessage(now) {
   } catch (e) { }
   return { title, body, tag };
 }
-self.addEventListener("push", e => e.waitUntil(pushMessage(Date.now()).then(m => self.registration.showNotification(m.title, { body: m.body, tag: m.tag, icon: "icon-192.png", badge: "icon-192.png" }))));
+self.addEventListener("push", e => e.waitUntil((async () => {
+  const now = Date.now(); let m = null, err = "";
+  try { m = await pushMessage(now); await self.registration.showNotification(m.title, { body: m.body, tag: m.tag, icon: "icon-192.png", badge: "icon-192.png" }); }
+  catch (x) { err = String(x && x.message || x); try { await self.registration.showNotification("MOMNOTE 🔔", { body: "มีการแจ้งเตือนจาก MOMNOTE แตะเพื่อเปิดแอป" }); } catch (y) { err += " / " + String(y && y.message || y); } }
+  // บันทึกไว้ให้หน้าตั้งค่าแสดงว่าเครื่องได้รับสัญญาณจริงหรือไม่
+  try { const log = (await kvGet("pushLog")) || []; log.push({ t: now, title: m && m.title, err }); await kvPut("pushLog", log.slice(-10)); } catch (z) { }
+})()));

@@ -194,7 +194,12 @@ function downloadIcs(a) {
   const x = s => String(s).replace(/([,;\\])/g, "\\$1").replace(/\n/g, "\\n");
   const al = (a.remind.length ? a.remind : [0]).map(m => `BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:${x(a.title)}\r\nTRIGGER:-PT${m}M\r\nEND:VALARM`).join("\r\n");
   const ics = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//MOMNOTE//TH\r\nBEGIN:VEVENT\r\nUID:${a.id}@momnote\r\nDTSTAMP:${f(new Date())}\r\nDTSTART:${f(t)}\r\nDTEND:${f(new Date(+t + 36e5))}\r\nSUMMARY:${x("นัดหมอ: " + a.title)}\r\nDESCRIPTION:${x(a.note || "")}\r\nLOCATION:${x(S.profile.hospital || "")}\r\n${al}\r\nEND:VEVENT\r\nEND:VCALENDAR`;
-  deliver(new Blob([ics], { type: "text/calendar" }), "momnote-appointment.ics", "text/calendar");
+  // มือถือ: เปิดไฟล์ปฏิทินผ่านลิงก์ https เพื่อให้ระบบขึ้นหน้า "เพิ่มลงปฏิทิน" (หน้าต่างแชร์ไม่มีแอปปฏิทินให้เลือก)
+  if (isTouch() && typeof PUSH_URL === "string" && PUSH_URL) {
+    const b64 = u8ToB64(new TextEncoder().encode(ics)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const l = document.createElement("a"); l.href = PUSH_URL + "/ics?d=" + b64; l.target = "_blank"; l.rel = "noopener"; document.body.append(l); l.click(); l.remove(); return;
+  }
+  dl(new Blob([ics], { type: "text/calendar" }), "momnote-appointment.ics");
 }
 // ส่งไฟล์ให้ผู้ใช้: บนมือถือเปิดหน้าต่างแชร์ (แอปบนหน้าจอโฮมของ iPhone ดาวน์โหลดตรง ๆ ไม่ได้) บนคอมพิวเตอร์ดาวน์โหลด
 const isTouch = () => matchMedia("(pointer:coarse)").matches;
@@ -525,6 +530,8 @@ function renderSet() {
   $("#bkCode").textContent = S.backupCode ? bkFmt(S.backupCode) : "";
   const at = +lsGet(".bkAt"); $("#bkState").textContent = !S.backupCode ? "ยังไม่ได้เปิด" : at ? "✅ สำรองออนไลน์ล่าสุด: " + thDate(new Date(at), { day: "numeric", month: "short" }) + " " + thTime(new Date(at)) + " น." : "เปิดแล้ว รอสำรองครั้งแรก";
   $("#pushBox").hidden = !(typeof PUSH_URL === "string" && PUSH_URL);
+  idbGetKey("pushLog").then(log => { const el = $("#pushLog"); if (!el) return; const x = Array.isArray(log) && log.length ? log[log.length - 1] : null;
+    el.textContent = x ? `เครื่องนี้ได้รับสัญญาณเตือนล่าสุด: ${thDate(new Date(x.t), { day: "numeric", month: "short" })} ${thTime(new Date(x.t))} น. — ${x.err ? "แสดงไม่สำเร็จ: " + x.err : "แสดงแจ้งเตือนแล้ว"} (รวม ${log.length} ครั้งล่าสุด)` : "เครื่องนี้ยังไม่เคยได้รับสัญญาณเตือนจากเซิร์ฟเวอร์"; });
   $("#pushState").textContent = lsGet(".pushMsg") || (S.pushEnabled ? "✅ เปิดอยู่" : "ยังไม่ได้เปิด");
   $("#notifState").textContent = st + (navigator.vibrate ? "" : " • อุปกรณ์นี้ไม่รองรับการสั่นจากเว็บ");
 }

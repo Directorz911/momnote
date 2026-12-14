@@ -53,6 +53,11 @@ export default {
         await env.KV.put("b:" + m[1] + ":" + day, body, { expirationTtl: 45 * 86400 });
         return json({ ok: true, day });
       }
+      if (req.method === "GET" && url.pathname === "/ics") {
+        const raw = Uint8Array.from(atob((url.searchParams.get("d") || "").replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+        if (raw.length < 20 || raw.length > 6000 || new TextDecoder().decode(raw.subarray(0, 15)) !== "BEGIN:VCALENDAR") return json({ error: "ics" }, 400);
+        return new Response(raw, { headers: { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'inline; filename="momnote.ics"', "Cache-Control": "no-store" } });
+      }
       if (req.method === "GET" && url.pathname === "/key") return json({ publicKey: (await vapid(env)).publicKey });
       if (req.method === "POST" && (url.pathname === "/sync" || url.pathname === "/test")) {
         if (req.headers.get("Origin") !== ALLOWED_ORIGIN) return json({ error: "origin" }, 403);
