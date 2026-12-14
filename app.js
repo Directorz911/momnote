@@ -525,7 +525,7 @@ function renderSet() {
   $("#bkCode").textContent = S.backupCode ? bkFmt(S.backupCode) : "";
   const at = +lsGet(".bkAt"); $("#bkState").textContent = !S.backupCode ? "ยังไม่ได้เปิด" : at ? "✅ สำรองออนไลน์ล่าสุด: " + thDate(new Date(at), { day: "numeric", month: "short" }) + " " + thTime(new Date(at)) + " น." : "เปิดแล้ว รอสำรองครั้งแรก";
   $("#pushBox").hidden = !(typeof PUSH_URL === "string" && PUSH_URL);
-  $("#pushState").textContent = S.pushEnabled ? "✅ เปิดอยู่: เตือนนัดหมอและสัปดาห์ใหม่ได้แม้ปิดแอป" : "ยังไม่ได้เปิด";
+  $("#pushState").textContent = lsGet(".pushMsg") || (S.pushEnabled ? "✅ เปิดอยู่" : "ยังไม่ได้เปิด");
   $("#notifState").textContent = st + (navigator.vibrate ? "" : " • อุปกรณ์นี้ไม่รองรับการสั่นจากเว็บ");
 }
 $("#notifAsk").onclick = () => askNotif(false);
@@ -605,9 +605,12 @@ async function bkRestore() {
 /* ---------- แจ้งเตือนแม้ปิดแอป (Web Push) ---------- */
 const pushOn = () => typeof PUSH_URL === "string" && !!PUSH_URL && "serviceWorker" in navigator && "PushManager" in window;
 const b64ToU8 = s => { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+let swReg = null;
+if ("serviceWorker" in navigator) navigator.serviceWorker.ready.then(r => { swReg = r; }).catch(() => { });
+const pushKey = () => b64ToU8(PUSH_KEY);
 async function getSub(create) {
-  const reg = await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
-  if (!sub && create) { const { publicKey } = await (await fetch(PUSH_URL + "/key")).json(); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(publicKey) }); }
+  const reg = swReg || await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
+  if (!sub && create) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pushKey() });
   return sub;
 }
 function pushTimes() { // เวลาที่ต้องปลุก: เตือนนัดหมอ + ขึ้นสัปดาห์ใหม่ (09:00)
@@ -616,33 +619,54 @@ function pushTimes() { // เวลาที่ต้องปลุก: เต�
   if (S.profile.lmp) { const lmp = parseYmd(S.profile.lmp); for (let w = 1; w <= 40; w++) { const d = addDays(lmp, 7 * w); d.setHours(9, 0, 0, 0); if (+d > now) set.add(+d); } }
   return [...set].sort((x, y) => x - y).slice(0, 300);
 }
+const pushMsg = m => { lsSet(".pushMsg", m); const el = $("#pushState"); if (el) el.textContent = m; };
+// ส่งรายการเวลาเตือนไปที่เซิร์ฟเวอร์ คืนข้อความผลลัพธ์ (ว่าง = ไม่ต้องส่ง)
+async function doSync(force) {
+  const times = pushTimes(), sig = JSON.stringify(times);
+  if (!force && sig === lsGet(".pushsig") && Date.now() - (+lsGet(".pushAt") || 0) < 12 * 36e5) return "";
+  const sub = await getSub(false); if (!sub) { pushMsg("⚠️ เครื่องนี้ยังไม่ได้ลงทะเบียนรับแจ้งเตือน กดปุ่มเปิดอีกครั้ง"); return "nosub"; }
+  const r = await fetch(PUSH_URL + "/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sub: { endpoint: sub.endpoint }, times }) });
+  if (!r.ok) { pushMsg(`⚠️ ลงทะเบียนกับเซิร์ฟเวอร์ไม่สำเร็จ (รหัส ${r.status})`); return "fail"; }
+  lsSet(".pushsig", sig); lsSet(".pushAt", String(Date.now()));
+  pushMsg(`✅ เปิดอยู่ • ตั้งเวลาเตือนไว้ ${times.length} รายการ${times.length ? " • ครั้งถัดไป " + thDate(new Date(times[0]), { day: "numeric", month: "short" }) + " " + thTime(new Date(times[0])) + " น." : " (ยังไม่มีนัดหมอที่จะถึง)"}`);
+  return "ok";
+}
 let syncTimer;
 function syncPush(force) {
   if (!pushOn() || !S.pushEnabled) return;
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(async () => {
-    try {
-      const times = pushTimes(), sig = JSON.stringify(times); let last = ""; try { last = localStorage.getItem(KEY + ".pushsig") || ""; } catch (e) { }
-      if (!force && sig === last) return;
-      const sub = await getSub(false); if (!sub) return;
-      const r = await fetch(PUSH_URL + "/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sub: { endpoint: sub.endpoint }, times }) });
-      if (r.ok) try { localStorage.setItem(KEY + ".pushsig", sig); } catch (e) { }
-    } catch (e) { }
-  }, force ? 0 : 1500);
+  syncTimer = setTimeout(() => { doSync(force).catch(() => { }); }, force ? 0 : 1500);
 }
 async function enablePush() {
-  if (!pushOn()) { toast("อุปกรณ์นี้ยังไม่รองรับ (iPhone ต้องเปิดจากไอคอนบนหน้าจอโฮม)"); return; }
+  if (!pushOn()) { pushMsg("⚠️ เปิดไม่ได้: ต้องเปิดแอปจากไอคอนบนหน้าจอโฮม (iPhone ต้องเป็น iOS 16.4 ขึ้นไป)"); return; }
+  pushMsg("กำลังเปิด…");
   try {
-    const perm = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
-    if (perm !== "granted") { toast("ต้องอนุญาตการแจ้งเตือนก่อน"); renderSet(); return; }
-    await getSub(true); S.pushEnabled = true; save(); syncPush(true); renderSet(); toast("เปิดแจ้งเตือนแม้ปิดแอปแล้ว 🔔");
-  } catch (e) { toast("เปิดไม่สำเร็จ ลองใหม่อีกครั้ง"); }
+    const reg = swReg || await navigator.serviceWorker.ready, opt = { userVisibleOnly: true, applicationServerKey: pushKey() };
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      try { sub = await reg.pushManager.subscribe(opt); } // เรียกทันทีหลังแตะปุ่ม ให้ระบบถามสิทธิ์เอง
+      catch (e1) { if (Notification.permission === "denied") throw e1; const perm = await Notification.requestPermission(); if (perm !== "granted") throw e1; sub = await reg.pushManager.subscribe(opt); }
+    }
+    S.pushEnabled = true; save();
+    const res = await doSync(true); if (res === "ok") toast("เปิดแจ้งเตือนแม้ปิดแอปแล้ว 🔔");
+  } catch (e) {
+    pushMsg(Notification.permission === "denied" ? "⚠️ การแจ้งเตือนถูกปิดไว้ เปิดได้ที่ การตั้งค่า iPhone → การแจ้งเตือน → MOMNOTE" : `⚠️ เปิดไม่สำเร็จ: ${e && e.name || ""} ${e && e.message || e}`);
+  }
 }
 async function testPush() {
-  try { const sub = await getSub(false); if (!sub) return toast("ยังไม่ได้เปิดแจ้งเตือนแม้ปิดแอป");
-    const r = await fetch(PUSH_URL + "/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sub: { endpoint: sub.endpoint } }) });
-    toast(r.ok ? "ส่งแล้ว ปิดแอปรอดูได้เลย (ภายในไม่กี่วินาที)" : "ส่งไม่สำเร็จ");
-  } catch (e) { toast("ส่งไม่สำเร็จ"); }
+  try {
+    const sub = await getSub(false); if (!sub) return pushMsg("⚠️ ยังไม่ได้เปิดแจ้งเตือนแม้ปิดแอป กดปุ่มเปิดก่อน");
+    const send = () => fetch(PUSH_URL + "/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sub: { endpoint: sub.endpoint } }) });
+    let r = await send(); if (r.status === 404) { await doSync(true); r = await send(); }
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.ok) { toast("ส่งแล้ว ปิดแอปรอดูได้เลย"); pushMsg(`✅ ส่งทดสอบแล้ว (ผู้ให้บริการ push ตอบ ${j.status}) ปิดแอปแล้วรอไม่กี่วินาที`); }
+    else pushMsg(`⚠️ ส่งทดสอบไม่สำเร็จ (เซิร์ฟเวอร์ ${r.status}${j.status ? ", ผู้ให้บริการ push " + j.status : ""}${j.error ? ", " + j.error : ""})`);
+  } catch (e) { pushMsg(`⚠️ ส่งทดสอบไม่สำเร็จ: ${e && e.message || e}`); }
+}
+// ถ้าเคยอนุญาตการแจ้งเตือนไว้แล้ว ให้ลงทะเบียน push เองตอนเปิดแอป ไม่ต้องรอกดปุ่ม
+async function pushAutoHeal() {
+  if (!pushOn() || Notification.permission !== "granted") return;
+  try { const sub = await getSub(true); if (sub && !S.pushEnabled) { S.pushEnabled = true; save(); } await doSync(!lsGet(".pushAt")); } catch (e) { }
 }
 // รายการที่ service worker แจ้งไปแล้วตอนปิดแอป → ไม่ต้องเด้งซ้ำตอนเปิดแอป
 async function applyPushFired() {
@@ -690,7 +714,7 @@ function render() {
   $("#todayText").textContent = thDate(new Date(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   renderHome(); renderAppt(); renderFood(); renderUterus(); renderBaby(); renderEx(); renderSet();
 }
-fillProfile(); render(); restoreCheck().then(applyPushFired).then(() => { tick(); syncPush(); });
+fillProfile(); render(); restoreCheck().then(applyPushFired).then(() => { tick(); syncPush(); pushAutoHeal(); });
 // บันทึกซ้ำอีกครั้งตอนสลับ/ปิดแอป กันข้อมูลที่กำลังพิมพ์ค้างหาย
 const flush = () => { if (!$("#p-food").hidden) collectFood(); else save(); if (S.backupCode && Date.now() - (+lsGet(".bkAt") || 0) > 60000) bkUpload(false); };
 window.addEventListener("pagehide", flush);

@@ -1,4 +1,4 @@
-const CACHE = "momnote-v12";
+const CACHE = "momnote-v13";
 const FILES = ["./", "index.html", "data.js", "push-config.js", "app.js", "style.css", "icon.svg", "icon-180.png", "icon-192.png", "icon-512.png", "manifest.webmanifest"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
